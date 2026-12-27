@@ -8131,16 +8131,17 @@ parser reads a former name.
   `zui_design.auditAlignment` takes what `zui_testing.findMisplacements`
   lists, which needs the frame declared a second time at a finer scale
   and the font system, and records each as a `misalignment`: a lone
-  label or icon off the middle of its box by its ink, neighbors in a row
-  on two baselines or two middles, a column's labels that start apart, a
-  part's insets that differ where its style gives them equal, and parts
-  whose gaps, sizes or edges should agree, each allowed half a device
-  pixel to either side. Nor does it say what is focused, so a focus ring
-  is a border in the focus color. Each finding names its element, its
-  check and the value, into room the caller gives, the rest counted as
-  dropped. An image, a content stream or a material (§16.9) holds pixels
-  the commands do not, so each may declare `stands_for`, a `ColorRange`
-  of the darkest and the lightest color it shows (a material's is
+  label or icon off the middle of its box by its ink, or too large for
+  the box that centers it, neighbors in a row on two baselines or two
+  middles, a column's labels that start apart, a part's insets that
+  differ where its style gives them equal, and parts whose gaps, sizes
+  or edges should agree, each allowed half a device pixel to either
+  side. Nor does it say what is focused, so a focus ring is a border in
+  the focus color. Each finding names its element, its check and the
+  value, into room the caller gives, the rest counted as dropped. An
+  image, a content stream or a material (§16.9) holds pixels the
+  commands do not, so each may declare `stands_for`, a `ColorRange` of
+  the darkest and the lightest color it shows (a material's is
   `material_stands_for` in its decoration): text over it is measured
   against each, and fails where either fails. Text and focus rings over
   one that declares none, or over a custom command, are not measured and

@@ -2030,14 +2030,14 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
             const number = std.fmt.bufPrint(&number_buffer, "{d}", .{shown.day}) catch "";
-            if (is_today) {
-                self.calendarTodayMark(ui, number, look, day_state, range_ends or in_range, options.today_mark, side);
-            } else centeredText(ui, number, singleLine(look.text), .both);
+            const number_text = if (is_today) self.calendarTodayMark(ui, look, day_state, range_ends or in_range, options.today_mark, side) else look.text;
+            centeredText(ui, number, singleLine(number_text), .both);
             ui.close();
             if (is_today and options.today_mark.tooltip) self.widgets.tooltip(ui, day_id, names.today, .{});
         }
 
-        fn calendarTodayMark(self: Self, ui: *Ui, number: []const u8, day_look: zui_widgets.Style(Ui), day_state: zui.WidgetState, over_chosen_or_range: bool, mark: TodayMark, side: f32) void {
+        /// Draws the mark behind the day's number and returns the text style the number takes over it.
+        fn calendarTodayMark(self: Self, ui: *Ui, day_look: zui_widgets.Style(Ui), day_state: zui.WidgetState, over_chosen_or_range: bool, mark: TodayMark, side: f32) @TypeOf(day_look.text) {
             const ring_look = self.widgets.style(ui, .calendar_today, day_state);
             const filled = mark.look != .ring;
             const fill_look = if (filled) self.widgets.style(ui, .calendar_today_filled, day_state) else ring_look;
@@ -2049,17 +2049,17 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 ring = border;
                 if (over_chosen_or_range) ring.?.color = day_look.text.color;
             };
-            ui.open(.{
+            ui.box(.{
+                .floating = .{ .anchor = .center, .attach_point = .center, .z = 0, .capture = false, .clip = .target },
                 .decoration = .{
                     .background = if (filled) fill_look.background else null,
                     .border = ring,
                     .corner_radius = insetCorners(ring_look.corner_radius, inset),
                     .corner_shape = ring_look.corner_shape,
                 },
-                .layout = .{ .sizing = .{ .width = .fixed(inner_side), .height = .fixed(inner_side) }, .child_alignment = .{ .x = .center, .y = .center } },
+                .layout = .{ .sizing = .{ .width = .fixed(inner_side), .height = .fixed(inner_side) } },
             });
-            centeredText(ui, number, singleLine(if (filled or !over_chosen_or_range) fill_look.text else day_look.text), .both);
-            ui.close();
+            return if (filled or !over_chosen_or_range) fill_look.text else day_look.text;
         }
 
         /// One band behind a week's days in the range, from the start's

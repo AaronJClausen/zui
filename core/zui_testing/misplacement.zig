@@ -5,7 +5,8 @@ pub const MisplacementKind = enum {
     /// Content that fills a box padded alike on both sides lies further from
     /// one side than from the other.
     inset,
-    /// Content centered by `child_alignment` lies off the middle.
+    /// Content centered by `child_alignment` lies off the middle, as a
+    /// label larger than its box is, which starts at the box's start.
     centering,
     /// A floating element centered by its anchor lies off the middle.
     floating_centering,
@@ -474,7 +475,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             };
         }
 
-        const Around = struct { box: ?Index, kind: MisplacementKind, is_uneven: bool = false };
+        const Around = struct { box: ?Index, kind: MisplacementKind, is_uneven: bool = false, is_label_overflowing: bool = false };
 
         /// What `content` lies in the middle of, and by what declaration, or
         /// null; `single` is null for a group of several children, whose
@@ -497,10 +498,36 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             const box = self.placedEdges(parent, axis);
             const before = content[0] - box[0] - padding[0];
             const after = box[1] - content[1] - padding[1];
-            if (!isSame(before, after)) return null;
+            if (!isSame(before, after)) {
+                const is_label_overflowing = centers and self.isLabelOverflowing(single, parent, axis, content, before + after);
+                return if (is_label_overflowing) .{ .box = parent, .kind = .centering, .is_label_overflowing = true } else null;
+            }
             if (isSame(before, 0)) return .{ .box = parent, .kind = .inset, .is_uneven = is_uneven };
             const is_centered = centers or (single != null and self.frame.kindOf(single.?) == .text);
             return if (is_centered and before > 0) .{ .box = parent, .kind = .centering, .is_uneven = is_uneven } else null;
+        }
+
+        /// A lone label longer than the room its parent gives it, which cannot
+        /// be centered there. Text that narrows to an ellipsis, scrolls or is
+        /// clipped overflows on purpose.
+        fn isLabelOverflowing(self: *const Self, single: ?Index, parent: Index, axis: zui.Axis, content: [2]f32, room_left: f32) bool {
+            const element = single orelse return false;
+            if (room_left >= -same_place or !self.isLabel(element)) return false;
+            const flags = self.frame.flags[parent];
+            return !flags.scrolls(axis) and !(if (axis == .x) flags.clip_x else flags.clip_y) and content[1] > content[0];
+        }
+
+        /// A text, or undrawn boxes that each hold only a label, as padding
+        /// around a text makes.
+        fn isLabel(self: *const Self, element: Index) bool {
+            var inner = element;
+            while (self.frame.kindOf(inner) != .text) {
+                if (self.isBox(inner)) return false;
+                var children = self.flowChildren(inner);
+                inner = children.next() orelse return false;
+                if (children.next() != null) return false;
+            }
+            return true;
         }
 
         /// How far a lone text's padding may differ on opposite sides and
@@ -535,10 +562,12 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             var placed = content.placed;
             var mirrored = false;
             var is_uneven = false;
+            var is_label_overflowing = false;
             const most_uneven_padding = if (is_lone) self.mostInkCorrection(named, axis) else 0;
             const box: ?Index = while (true) {
                 const outer = self.around(inner, parent, placed, axis, most_uneven_padding) orelse return;
                 is_uneven = is_uneven or outer.is_uneven;
+                is_label_overflowing = is_label_overflowing or outer.is_label_overflowing;
                 kind = @enumFromInt(@max(@intFromEnum(kind), @intFromEnum(outer.kind)));
                 mirrored = mirrored or (axis == .x and self.frame.flags[parent].reversed);
                 if (outer.kind != .floating_centering) is_lone = is_lone and self.flowCount(parent) == 1;
@@ -553,7 +582,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             const outer_placed: [2]f32 = if (box) |found| self.placedEdges(found, axis) else .{ 0, self.frame.params.viewport[a] * self.steps[a] };
             const outer_drawn = if (box) |found| self.drawn[found].edges.?[a] else outer_placed;
             const insets_placed: [2]f32 = .{ content.placed[0] - outer_placed[0], outer_placed[1] - content.placed[1] };
-            if (isSame(insets_placed[0], 0) and !is_uneven) return;
+            if (isSame(insets_placed[0], 0) and !is_uneven and !is_label_overflowing) return;
 
             if (is_lone) if (self.inkOf(named)) |ink| {
                 const insets: [2]f32 = .{ ink.edges[a][0] - outer_drawn[0], outer_drawn[1] - ink.edges[a][1] };

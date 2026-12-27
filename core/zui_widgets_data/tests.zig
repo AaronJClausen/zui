@@ -1642,6 +1642,75 @@ test "today's fill and its text color show over a chosen day, with a ring or wit
     }
 }
 
+const TodayCalendar = struct {
+    widgets: Widgets,
+    date: Date,
+    range: ?zui_widgets_data.DateRange,
+    today: Date,
+    today_mark: zui_widgets_data.TodayMark,
+
+    fn declare(shown: *TodayCalendar, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .padding = .all(16) } });
+        _ = zui_widgets_data.of(shown.widgets).calendar(ui, calendar_id, &shown.date, .{
+            .range = if (shown.range) |*range| range else null,
+            .today = shown.today,
+            .today_mark = shown.today_mark,
+        });
+        ui.close();
+    }
+};
+
+fn expectTodayOnItsWeeksLine(frame: *const Ui.Frame, today_cell: usize, plain_cell: usize) !void {
+    var today_digits: [4]u8 = undefined;
+    var plain_digits: [4]u8 = undefined;
+    const today_number = std.fmt.bufPrint(&today_digits, "{d}", .{novemberDay(today_cell).day}) catch unreachable;
+    const plain_number = std.fmt.bufPrint(&plain_digits, "{d}", .{novemberDay(plain_cell).day}) catch unreachable;
+    const today_line = (textWithin(frame, frame.rectOf(dayId(today_cell)).?, today_number) orelse return error.TextNotDrawn).bounds;
+    const plain_line = (textWithin(frame, frame.rectOf(dayId(plain_cell)).?, plain_number) orelse return error.TextNotDrawn).bounds;
+    try testing.expectApproxEqAbs(plain_line.y, today_line.y, 0.001);
+    try testing.expectApproxEqAbs(plain_line.height, today_line.height, 0.001);
+}
+
+test "today's number is on the line of its week's other days at every look, border width, spacing, text size and scale, alone, over a chosen day and in a range" {
+    const Place = struct { date: Date, range: ?zui_widgets_data.DateRange, today_cell: usize, plain_cell: usize };
+    const places = [_]Place{
+        .{ .date = november_12, .range = null, .today_cell = 32, .plain_cell = 30 },
+        .{ .date = november_12, .range = null, .today_cell = 17, .plain_cell = 15 },
+        .{ .date = november_12, .range = .{ .start = novemberDay(15), .end = novemberDay(29) }, .today_cell = 20, .plain_cell = 14 },
+        .{ .date = november_12, .range = .{ .start = novemberDay(15), .end = novemberDay(29) }, .today_cell = 29, .plain_cell = 31 },
+    };
+    for (std.enums.values(zui_design.BorderWidthStep)) |border_width| {
+        for (std.enums.values(zui.design.Density)) |spacing| {
+            for (std.enums.values(zui_design.TextScale)) |text_scale| {
+                const axes: zui_design.Axes = .{ .border_width = border_width, .spacing = spacing, .text_scale = text_scale };
+                var resolved: zui.design.Tokens(Ui, void) = .{};
+                _ = zui_design.resolve(zui_design.default, axes.preferences(zui_design.default.factors, .{}), &resolved);
+                for (zui_testing.reference_scales) |scale| {
+                    var events: [zui_design.Axes.environment_change_count]zui.Event = undefined;
+                    for (axes.environmentChanges(), &events) |change, *event| event.* = .{ .environment = change };
+                    var fixture: Fixture = .{};
+                    try fixture.init();
+                    defer fixture.deinit();
+                    fixture.driver.scale = @splat(scale);
+                    var first_frame = true;
+                    for ([_]zui_widgets_data.TodayMark.Look{ .ring, .fill, .fill_and_ring }) |look| {
+                        for (places) |place| {
+                            var shown: TodayCalendar = .{ .widgets = .{ .skin = .{ .tokens = &resolved } }, .date = place.date, .range = place.range, .today = novemberDay(place.today_cell), .today_mark = .{ .look = look } };
+                            _ = try fixture.driver.frame(&shown, TodayCalendar.declare, if (first_frame) &events else &.{});
+                            first_frame = false;
+                            const frame = try fixture.driver.frame(&shown, TodayCalendar.declare, &.{});
+                            expectTodayOnItsWeeksLine(frame, place.today_cell, place.plain_cell) catch |failure| {
+                                std.debug.print("today in cell {d} against cell {d}, {t} look, at {any}, scale {d}\n", .{ place.today_cell, place.plain_cell, look, axes, scale });
+                                return failure;
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 test "today's mark defaults to a fill inside a ring, with a tooltip, in a calendar and a date picker" {
     const mark: zui_widgets_data.TodayMark = .{};
     try testing.expectEqual(zui_widgets_data.TodayMark.Look.fill_and_ring, mark.look);

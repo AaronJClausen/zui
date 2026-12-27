@@ -1280,6 +1280,88 @@ test "a lone text's ink is misplaced when moving it a whole pixel would center i
     try placed.expectFound(FakeInk{ .left = 31 }, .{ .ink = 1 });
 }
 
+test "a label larger than the box that centers it is misplaced, in a box drawn or not, and one that narrows, scrolls or clips is not" {
+    const centered: @FieldType(zui.Layout, "child_alignment") = .{ .x = .center, .y = .center };
+    const Scene = struct {
+        fn day(ui: *Placed.Ui) void {
+            Placed.openBox(ui, .of("day"), .{ .sizing = Placed.fixed(60, 60), .child_alignment = centered });
+        }
+
+        fn drawnRing(ui: *Placed.Ui) void {
+            day(ui);
+            Placed.openBox(ui, .of("ring"), .{ .sizing = Placed.fixed(40, 16), .child_alignment = centered });
+            ui.text("27", .{ .size = 20 });
+            ui.close();
+            ui.close();
+        }
+
+        fn undrawnRing(ui: *Placed.Ui) void {
+            day(ui);
+            ui.open(.{ .layout = .{ .sizing = Placed.fixed(40, 16), .child_alignment = centered } });
+            ui.text("27", .{ .size = 20 });
+            ui.close();
+            ui.close();
+        }
+
+        fn paddedLabel(ui: *Placed.Ui) void {
+            day(ui);
+            Placed.openBox(ui, .of("ring"), .{ .sizing = Placed.fixed(40, 16), .child_alignment = centered });
+            ui.open(.{ .layout = .{ .padding = .{ .top = 4, .bottom = 4 } } });
+            ui.text("27", .{ .size = 20 });
+            ui.close();
+            ui.close();
+            ui.close();
+        }
+
+        fn roomy(ui: *Placed.Ui) void {
+            day(ui);
+            Placed.openBox(ui, .of("ring"), .{ .sizing = Placed.fixed(40, 24), .child_alignment = centered });
+            ui.text("27", .{ .size = 20 });
+            ui.close();
+            ui.close();
+        }
+
+        fn narrowing(ui: *Placed.Ui) void {
+            day(ui);
+            Placed.openBox(ui, .of("ring"), .{ .sizing = Placed.fixed(30, 40), .child_alignment = centered });
+            ui.text("A wide label", .{ .size = 20, .wrap = .ellipsis });
+            ui.close();
+            ui.close();
+        }
+
+        fn clipped(ui: *Placed.Ui) void {
+            day(ui);
+            ui.open(.{ .id = .of("ring"), .clip = .vertical, .layout = .{ .sizing = Placed.fixed(40, 16), .child_alignment = centered }, .decoration = .{ .background = .black } });
+            ui.text("27", .{ .size = 20 });
+            ui.close();
+            ui.close();
+        }
+
+        fn scrolled(ui: *Placed.Ui) void {
+            day(ui);
+            ui.open(.{ .id = .of("ring"), .scroll = .{}, .layout = .{ .sizing = Placed.fixed(40, 16), .child_alignment = centered }, .decoration = .{ .background = .black } });
+            ui.text("27", .{ .size = 20 });
+            ui.close();
+            ui.close();
+        }
+    };
+    const cases = .{
+        .{ Scene.drawnRing, zui_testing.MisplacementCounts{ .centering = 1, .ink = 1 } },
+        .{ Scene.undrawnRing, zui_testing.MisplacementCounts{ .centering = 1, .ink = 1 } },
+        .{ Scene.paddedLabel, zui_testing.MisplacementCounts{ .centering = 1, .ink = 1 } },
+        .{ Scene.roomy, zui_testing.MisplacementCounts{} },
+        .{ Scene.narrowing, zui_testing.MisplacementCounts{} },
+        .{ Scene.clipped, zui_testing.MisplacementCounts{} },
+        .{ Scene.scrolled, zui_testing.MisplacementCounts{} },
+    };
+    inline for (cases) |case| {
+        var placed: Placed = undefined;
+        try placed.init(case[0]);
+        defer placed.deinit();
+        try placed.expectFound(LineBoxInk{}, case[1]);
+    }
+}
+
 const LineBoxInk = struct {
     pub fn inkOf(_: LineBoxInk, bounds: zui.Rect, _: anytype, pixels_per_unit: [2]f32) ?zui_testing.Ink {
         const bottom = (bounds.y + bounds.height) * pixels_per_unit[1];
