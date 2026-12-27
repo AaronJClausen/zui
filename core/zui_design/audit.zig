@@ -39,7 +39,7 @@ pub const Check = enum {
 
 /// What two parts, or the two sides of one, are designed to share and do
 /// not, each as `zui_testing.MisplacementKind` has it.
-pub const Misalignment = enum { inset, centering, floating_centering, gap, size, edge, ink, baseline, label_edge, row_middle };
+pub const Misalignment = enum { inset, centering, floating_centering, gap, size, edge, ink, baseline, label_edge, row_middle, overflow };
 
 /// How many times the larger of a part's horizontal and vertical padding
 /// may exceed the smaller.

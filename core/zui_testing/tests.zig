@@ -1346,9 +1346,9 @@ test "a label larger than the box that centers it is misplaced, in a box drawn o
         }
     };
     const cases = .{
-        .{ Scene.drawnRing, zui_testing.MisplacementCounts{ .centering = 1, .ink = 1 } },
-        .{ Scene.undrawnRing, zui_testing.MisplacementCounts{ .centering = 1, .ink = 1 } },
-        .{ Scene.paddedLabel, zui_testing.MisplacementCounts{ .centering = 1, .ink = 1 } },
+        .{ Scene.drawnRing, zui_testing.MisplacementCounts{ .overflow = 1 } },
+        .{ Scene.undrawnRing, zui_testing.MisplacementCounts{ .overflow = 1 } },
+        .{ Scene.paddedLabel, zui_testing.MisplacementCounts{ .overflow = 1 } },
         .{ Scene.roomy, zui_testing.MisplacementCounts{} },
         .{ Scene.narrowing, zui_testing.MisplacementCounts{} },
         .{ Scene.clipped, zui_testing.MisplacementCounts{} },

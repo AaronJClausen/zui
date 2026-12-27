@@ -171,9 +171,10 @@ last package has landed.
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
 | `11-polish:112-padded-text` | `core/src/`, `core/zui_widgets/`, `core/zui_testing/` | | |
 | `11-polish:113-compact-terminal-text` | `renderers/terminal/`, `core/zui_design/`, `core/src/`, `apps/tour/` | | |
-| `16-defects:115-today-number-centering` | `core/zui_widgets_data/`, `core/zui_testing/` | | |
+| `16-defects:115-today-number-centering` | `core/zui_widgets_data/`, `core/zui_testing/` | | waiting on the owner: built; the look at the review's `today_*` previews at larger text |
 | `16-defects:116-ci-job-headroom` | `.github/workflows/`, `.github/actions/`, `core/build.zig` | | |
 | `16-defects:117-inspections-sweep-flake` | `apps/tour/` | | |
+| `16-defects:118-label-overflow` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/src/layout.zig` | `11-polish:112-padded-text` | |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
 | `16-defects:98-steady-corners` | `core/src/`, `core/zui_testing/`, `core/zui_design/` | | |
 | `16-defects:99-first-frame-placement` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_appearance/` | | |

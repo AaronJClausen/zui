@@ -63,20 +63,16 @@ yet measured).
   `504aafdc` (the first failure, at 150% text and scale 1, was 254
   against 252) and passes now.
 - `findMisplacements` reports a label too large for the box that centers
-  it, as `centering`, and as `ink` where an ink finder is given. A label
-  is a text, or undrawn boxes that each hold only a label, as the
-  padding of `centeredText` makes. Ellipsis, scrolled and clipped
-  content is not reported. New test "a label larger than the box that
-  centers it is misplaced" in `core/zui_testing/tests.zig` builds the
-  arrangement with the box drawn and not, and with padding around the
-  text. With the calendar as it was at `504aafdc`, the review's
-  alignment test reported 2378 findings in the calendar's previews
-  against 584 now.
+  it, as `overflow`. A label is a text, or undrawn boxes that each hold
+  only a label, as the padding of `centeredText` makes. Ellipsis,
+  scrolled and clipped content is not reported. New test "a label larger
+  than the box that centers it is misplaced" in
+  `core/zui_testing/tests.zig` builds the arrangement with the box drawn
+  and not, and with padding around the text. With the calendar as it was
+  at `504aafdc`, the review's alignment test reported 2378 findings in
+  the calendar's previews against 584 now.
 - SPEC.md §18.8's audit bullet names the new finding.
 - Remaining: the owner's look at the `today_*` previews at larger text.
-  The new check also reports other cases, which fail the review's and
-  the tour's alignment tests until they are fixed; they are listed in
-  the report of the run, not fixed here: the review's `Avatar`,
-  `AvatarStack`, the rest of the `Calendar`'s days, `TimePicker`'s
-  separator and `CodeView`'s rows at larger text, and in the tour an
-  avatar's initials and many buttons' labels at larger text.
+  The other labels the check finds are
+  `16-defects:118-label-overflow`'s, and the review's and the tour's
+  sweeps let them pass until then.

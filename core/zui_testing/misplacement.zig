@@ -5,8 +5,7 @@ pub const MisplacementKind = enum {
     /// Content that fills a box padded alike on both sides lies further from
     /// one side than from the other.
     inset,
-    /// Content centered by `child_alignment` lies off the middle, as a
-    /// label larger than its box is, which starts at the box's start.
+    /// Content centered by `child_alignment` lies off the middle.
     centering,
     /// A floating element centered by its anchor lies off the middle.
     floating_centering,
@@ -25,6 +24,9 @@ pub const MisplacementKind = enum {
     label_edge,
     /// A control lies off the middle of its taller neighbor in a row.
     row_middle,
+    /// A lone label is longer than the room of the box that centers it, so it
+    /// starts where the room does and lies off the middle.
+    overflow,
 };
 
 /// How many of each kind, written `.{ .gap = 2 }`.
@@ -475,7 +477,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             };
         }
 
-        const Around = struct { box: ?Index, kind: MisplacementKind, is_uneven: bool = false, is_label_overflowing: bool = false };
+        const Around = struct { box: ?Index, kind: MisplacementKind, is_uneven: bool = false };
 
         /// What `content` lies in the middle of, and by what declaration, or
         /// null; `single` is null for a group of several children, whose
@@ -500,7 +502,7 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             const after = box[1] - content[1] - padding[1];
             if (!isSame(before, after)) {
                 const is_label_overflowing = centers and self.isLabelOverflowing(single, parent, axis, content, before + after);
-                return if (is_label_overflowing) .{ .box = parent, .kind = .centering, .is_label_overflowing = true } else null;
+                return if (is_label_overflowing) .{ .box = parent, .kind = .overflow } else null;
             }
             if (isSame(before, 0)) return .{ .box = parent, .kind = .inset, .is_uneven = is_uneven };
             const is_centered = centers or (single != null and self.frame.kindOf(single.?) == .text);
@@ -562,12 +564,10 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             var placed = content.placed;
             var mirrored = false;
             var is_uneven = false;
-            var is_label_overflowing = false;
             const most_uneven_padding = if (is_lone) self.mostInkCorrection(named, axis) else 0;
             const box: ?Index = while (true) {
                 const outer = self.around(inner, parent, placed, axis, most_uneven_padding) orelse return;
                 is_uneven = is_uneven or outer.is_uneven;
-                is_label_overflowing = is_label_overflowing or outer.is_label_overflowing;
                 kind = @enumFromInt(@max(@intFromEnum(kind), @intFromEnum(outer.kind)));
                 mirrored = mirrored or (axis == .x and self.frame.flags[parent].reversed);
                 if (outer.kind != .floating_centering) is_lone = is_lone and self.flowCount(parent) == 1;
@@ -582,11 +582,14 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             const outer_placed: [2]f32 = if (box) |found| self.placedEdges(found, axis) else .{ 0, self.frame.params.viewport[a] * self.steps[a] };
             const outer_drawn = if (box) |found| self.drawn[found].edges.?[a] else outer_placed;
             const insets_placed: [2]f32 = .{ content.placed[0] - outer_placed[0], outer_placed[1] - content.placed[1] };
-            if (isSame(insets_placed[0], 0) and !is_uneven and !is_label_overflowing) return;
+            if (isSame(insets_placed[0], 0) and !is_uneven and kind != .overflow) return;
 
             if (is_lone) if (self.inkOf(named)) |ink| {
                 const insets: [2]f32 = .{ ink.edges[a][0] - outer_drawn[0], outer_drawn[1] - ink.edges[a][1] };
-                if (@abs(insets[1] - insets[0]) > most_a_whole_pixel_cannot_mend) try self.report(.ink, axis, named, box, insets, insets_placed);
+                if (@abs(insets[1] - insets[0]) > most_a_whole_pixel_cannot_mend) {
+                    try self.report(if (kind == .overflow) .overflow else .ink, axis, named, box, insets, insets_placed);
+                    if (kind == .overflow) return;
+                }
             };
             if (is_uneven) return;
             const start = content.drawn[0] orelse return;

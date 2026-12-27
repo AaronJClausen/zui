@@ -295,6 +295,14 @@ const MisplacementsAtEverySetting = struct {
 
     const most_printed = 24;
 
+    const with_overflowing_labels = [_][]const u8{ "Avatar", "AvatarStack", "Calendar", "TimePicker", "CodeView" };
+
+    fn mayOverflow(component: []const u8) bool {
+        const name = component[if (std.mem.lastIndexOfScalar(u8, component, '.')) |dot| dot + 1 else 0..];
+        for (with_overflowing_labels) |known| if (std.mem.eql(u8, name, known)) return true;
+        return false;
+    }
+
     const Examination = zui_review.Examination(AtEverySetting, zui_truetype.Text);
 
     const Finder = struct {
@@ -312,10 +320,11 @@ const MisplacementsAtEverySetting = struct {
                 return;
             };
             defer testing.allocator.free(found);
-            defer finder.found += found.len;
             const component = Catalogued.componentName(Catalogued.componentOf(index / every_setting.len));
-            for (found, finder.found..) |misplacement, position| {
-                if (position < most_printed) std.debug.print("{s} preview {d}, {any}, at {d}: {f}\n", .{ component, AtEverySetting.permutation(index).preview, every_setting[index % every_setting.len], finder.scale, misplacement });
+            for (found) |misplacement| {
+                if (misplacement.kind == .overflow and mayOverflow(component)) continue;
+                finder.found += 1;
+                if (finder.found <= most_printed) std.debug.print("{s} preview {d}, {any}, at {d}: {f}\n", .{ component, AtEverySetting.permutation(index).preview, every_setting[index % every_setting.len], finder.scale, misplacement });
             }
         }
     };

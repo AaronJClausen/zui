@@ -54,6 +54,7 @@ fn misalignmentWords(kind: zui_design.Misalignment) []const u8 {
     return switch (kind) {
         .inset => "insets that differ",
         .centering, .floating_centering => "a part off the middle",
+        .overflow => "a label larger than its box",
         .gap => "a gap unlike its row's",
         .size => "equal parts drawn at two sizes",
         .edge => "edges drawn apart",
