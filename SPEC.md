@@ -8728,11 +8728,16 @@ one value from 0 to 1, `motion.check` for the first three and the
 thumb's spring, `motion.toggle`, for the switch: the mark, check or dot
 is declared while it is above 0, and the fill, the border and the
 thumb's color mix by it between the two styles of the state the control
-is in, so hover and focus answer at once. A skin draws icons through an
-optional `zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin`
-answers from `Tokens.icon`. A component's own indicator without one
-falls back to the skin's glyph; an icon with no glyph to fall back to,
-such as one the application asked for, is not drawn and is counted in
+is in, so hover and focus answer at once. A checkbox's mark is the
+design's `check` icon in `on_accent`, centered by its ink and sized to
+the box, fading and growing by that value; without the icon font it is a
+short stroked path where the context draws paths, and the skin's "✓"
+elsewhere, never a filled shape, which would read as a radio button. A
+skin draws icons through an optional
+`zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin` answers from
+`Tokens.icon`. A component's own indicator without one falls back to the
+skin's glyph; an icon with no glyph to fall back to, such as one the
+application asked for, is not drawn and is counted in
 `Diagnostics.missing_icons`, which is not a failure.
 
 What floats over the page is declared after what it floats beside. A

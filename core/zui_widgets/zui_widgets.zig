@@ -1117,9 +1117,11 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .checkbox_box => skin.checkboxBox(.checkbox_box, state),
                 .checkbox_box_checked => skin.checkboxBox(.checkbox_box_checked, state),
                 .checkbox_mark => mark: {
-                    const side = @round(skin.checkboxSide() * check_mark_share);
-                    const icon = skin.styled(.checkbox_mark, state);
-                    break :mark .{ .background = icon.text.color, .corner_radius = .all(check_mark_corner_radius), .size = .{ side, side }, .motion = .{ .tween = tokens.motion.check } };
+                    const box_side = skin.checkboxSide();
+                    const side = box_side - 2 * @round(box_side * check_mark_inset_share);
+                    var check = sized(withGlyph(skin.styled(.checkbox_mark, state), check_glyph), .{ side, side });
+                    check.motion = .{ .tween = tokens.motion.check };
+                    break :mark check;
                 },
                 .slider => .{ .size = .{ 0, medium_height } },
                 .slider_filled => sized(skin.styled(.slider_filled, state), .{ 0, slider_track_thickness }),
@@ -1847,8 +1849,10 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
 const label_column_width = 160;
 const checkbox_corner_radius = 4;
 const checkbox_border_in_state_outlines = 1.5;
-const check_mark_share = 0.45;
-const check_mark_corner_radius = 2;
+const check_mark_inset_share = 0.1;
+const check_glyph = "✓";
+const check_stroke_share = 0.14;
+const check_path_corners = [3][2]f32{ .{ 0.2, 0.52 }, .{ 0.42, 0.72 }, .{ 0.8, 0.28 } };
 const slider_track_thickness = 4;
 const slider_thumb_side = 20;
 const slider_thumb_border_in_state_outlines = 2;
@@ -3918,14 +3922,45 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .child_alignment = .{ .x = .center, .y = .center },
                 },
             });
-            if (grown > 0) ui.box(.{
-                .decoration = decorationOf(Ui, mark, false),
-                .layout = .{ .sizing = .{ .width = .fixed(mark.size[0] * grown), .height = .fixed(mark.size[1] * grown) } },
-            });
+            if (grown > 0) self.checkMark(ui, mark, box.size[0], grown);
             ui.close();
             if (content.len != 0) centeredText(ui, content, singleLine(row.text), .vertical);
             ui.close();
             return toggled;
+        }
+
+        /// The design's check icon, else a path where the context draws
+        /// paths, else the skin's glyph, grown to `grown` of `mark`'s size.
+        fn checkMark(self: Self, ui: *Ui, mark: SkinStyle, box_side: f32, grown: f32) void {
+            var look = mark;
+            look.text.color = faded(mark.text.color, grown);
+            look.text.size = mark.size[0];
+            look.text.line_height = mark.size[0];
+            if (comptime Ui.RenderCommand.draws_paths) if (self.iconGlyph(.check) == null) return drawCheckPath(ui, look, box_side, grown);
+            const scale = if (Ui.draws_transforms) grown else 1;
+            const effects: Ui.Effects = .{ .transform = .{ .scale = @splat(scale) } };
+            ui.open(.{ .effects = if (scale != 1) &effects else null });
+            self.iconCentered(ui, .check, look, .both);
+            ui.close();
+        }
+
+        /// `side`, less a step if need be so that a square of it lands in the
+        /// middle of one of `within` in whole device steps.
+        fn sideCenteredIn(within: f32, side: f32, steps_per_unit: f32) f32 {
+            const outer = @round(within * steps_per_unit);
+            const inner = @round(side * steps_per_unit);
+            return (if (@mod(outer - inner, 2) != 0) inner - 1 else inner) / steps_per_unit;
+        }
+
+        fn drawCheckPath(ui: *Ui, look: SkinStyle, box_side: f32, grown: f32) void {
+            const side = sideCenteredIn(box_side, look.size[0], ui.pixelsPerUnit()[0]);
+            var points: [check_path_corners.len][2]f32 = undefined;
+            for (&points, check_path_corners) |*point, corner| {
+                point.* = .{ side * (0.5 + (corner[0] - 0.5) * grown), side * (0.5 + (corner[1] - 0.5) * grown) };
+            }
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) } } });
+            ui.path(&points, .{ .stroke = .{ .width = side * check_stroke_share * grown, .color = look.text.color, .cap = .round } });
+            ui.close();
         }
 
         /// Draws `path` with a pen on `id`, which must declare

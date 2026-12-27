@@ -572,12 +572,9 @@ const Agreement = struct {
         return null;
     }
 
-    fn markSide(frame: *const Ui.Frame) ?f32 {
-        const box = frame.rectOf(id).?;
-        for (frame.commands()) |command| {
-            if (command.payload == .rectangle and command.payload.rectangle.color.eql(color(.on_accent)) and command.bounds.x >= box.x) return command.bounds.width;
-        }
-        return null;
+    fn markShare(frame: *const Ui.Frame) ?f32 {
+        const check = textCommand(frame, "\u{2713}") orelse return null;
+        return @as(f32, @floatFromInt(check.payload.text.style.color.a)) / @as(f32, @floatFromInt(color(.on_accent).a));
     }
 };
 
@@ -588,36 +585,35 @@ test "a checkbox's mark grows in through the check motion, and at once under red
     const driver = &fixture.driver;
     var app: Agreement = .{};
     var frame = try driver.frame(&app, Agreement.declare, &.{});
-    try testing.expectEqual(null, Agreement.markSide(frame));
-    const full = widgets.skin.zuiStyle(.checkbox_mark, .idle, &.{}).size[0];
+    try testing.expectEqual(null, Agreement.markShare(frame));
 
     frame = try driver.click(&app, Agreement.declare, Agreement.id);
     try testing.expect(app.agreed);
     frame = try driver.frame(&app, Agreement.declare, &.{});
-    const partway = Agreement.markSide(frame) orelse return error.NoMark;
-    try testing.expect(partway < full);
+    const partway = Agreement.markShare(frame) orelse return error.NoMark;
+    try testing.expect(partway < 1);
     for (0..20) |_| frame = try driver.frame(&app, Agreement.declare, &.{});
-    try testing.expectApproxEqAbs(full, Agreement.markSide(frame).?, 0.5);
+    try testing.expectApproxEqAbs(1, Agreement.markShare(frame).?, 0.01);
     try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 
     _ = try driver.focus(&app, Agreement.declare, Agreement.id);
     frame = try driver.pressKeys(&app, Agreement.declare, &.{.space});
     try testing.expect(!app.agreed);
     frame = try driver.frame(&app, Agreement.declare, &.{});
-    const leaving = Agreement.markSide(frame) orelse return error.NoMark;
-    try testing.expect(leaving > 0 and leaving < full);
+    const leaving = Agreement.markShare(frame) orelse return error.NoMark;
+    try testing.expect(leaving > 0 and leaving < 1);
     try testing.expectEqual(zui.NextFrame.next_display_frame, fixture.ui.nextFrame());
     for (0..20) |_| frame = try driver.frame(&app, Agreement.declare, &.{});
-    try testing.expectEqual(null, Agreement.markSide(frame));
+    try testing.expectEqual(null, Agreement.markShare(frame));
     try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 
     _ = try driver.frame(&app, Agreement.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
     frame = try driver.pressKeys(&app, Agreement.declare, &.{.space});
     try testing.expect(app.agreed);
-    try testing.expectApproxEqAbs(full, Agreement.markSide(frame).?, 0.5);
+    try testing.expectApproxEqAbs(1, Agreement.markShare(frame).?, 0.01);
     frame = try driver.pressKeys(&app, Agreement.declare, &.{.space});
     try testing.expect(!app.agreed);
-    try testing.expectEqual(null, Agreement.markSide(frame));
+    try testing.expectEqual(null, Agreement.markShare(frame));
     try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 }
 
@@ -628,13 +624,12 @@ test "a checkbox's mark and box lands at once under the motion style none" {
     const driver = &fixture.driver;
     var app: Agreement = .{};
     var frame = try driver.frame(&app, Agreement.declareWithoutMotion, &.{});
-    const full = no_motion_widgets.skin.zuiStyle(.checkbox_mark, .idle, &.{}).size[0];
     frame = try driver.click(&app, Agreement.declareWithoutMotion, Agreement.id);
-    try testing.expectApproxEqAbs(full, Agreement.markSide(frame).?, 0.5);
+    try testing.expectApproxEqAbs(1, Agreement.markShare(frame).?, 0.01);
     try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
     frame = try driver.click(&app, Agreement.declareWithoutMotion, Agreement.id);
     try testing.expect(!app.agreed);
-    try testing.expectEqual(null, Agreement.markSide(frame));
+    try testing.expectEqual(null, Agreement.markShare(frame));
     try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 }
 
@@ -660,6 +655,106 @@ test "a checkbox's box fill mixes between its unchecked and checked fills as the
     try testing.expect(!shrinking.eql(Agreement.fillOf(&fixture.ui, .checkbox_box)) and !shrinking.eql(Agreement.fillOf(&fixture.ui, .checkbox_box_checked)));
     for (0..20) |_| frame = try driver.frame(&app, Agreement.declare, &.{});
     try testing.expectEqual(Agreement.fillOf(&fixture.ui, .checkbox_box), Agreement.boxFill(frame).?);
+}
+
+const limits_with_paths: zui.Limits = paths: {
+    var with_paths = limits;
+    with_paths.max_path_points = 64;
+    with_paths.max_paths = 8;
+    break :paths with_paths;
+};
+const PathDrawingUi = zui.Context(.{ .limits = limits_with_paths, .Text = Text, .commands = .initMany(&.{ .shadow, .path }) });
+const PathLoweringUi = zui.Context(.{ .limits = limits_with_paths, .Text = Text, .commands = .initOne(.shadow) });
+
+const DrawnCheck = enum { icon_font_glyph, path, fallback_glyph };
+
+fn expectCheckedBoxDrawsOnlyItsCheck(comptime ContextType: type, comptime with_icons: bool, comptime drawn: DrawnCheck) !void {
+    const SkinOf = zui_widgets.DesignSkin(ContextType);
+    const Checked = struct {
+        const id: zui.Id = .of("checked");
+        widgets: zui_widgets.Widgets(ContextType, SkinOf),
+        checked: bool = true,
+
+        fn declare(app: *@This(), ui: *ContextType) void {
+            _ = app.widgets.checkbox(ui, id, "", &app.checked, .{ .label = "Box" });
+        }
+    };
+    var design = zui_design.default;
+    if (with_icons) {
+        design.icons = lettered_icons;
+        design.type.fonts.icons = icon_font;
+    }
+    for (std.enums.values(zui.design.Spacing)) |spacing| for ([_]f32{ 1, 1.25, 1.5, 2 }) |text_scale| for ([_]f32{ 1, 1.25, 1.5, 2 }) |scale| {
+        errdefer std.debug.print("at {t} spacing, a text scale of {d} and a device scale of {d}\n", .{ spacing, text_scale, scale });
+        var factors = zui_design.default.factors;
+        factors.spacing = spacing;
+        var resolved: zui.design.Tokens(ContextType, void) = .{};
+        _ = zui_design.resolve(design, .{ .theme = .dark, .factors = factors, .text_scale = text_scale }, &resolved);
+        var fixture: Fixture(ContextType) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        fixture.driver.scale = @splat(scale);
+        var app: Checked = .{ .widgets = .{ .skin = .{ .tokens = &resolved } } };
+        var frame = try fixture.driver.frame(&app, Checked.declare, &.{});
+        for (0..20) |_| frame = try fixture.driver.frame(&app, Checked.declare, &.{});
+
+        const side = app.widgets.skin.zuiStyle(.checkbox_box, .idle, &.{}).size[0];
+        var box: ?zui.Rect = null;
+        for (frame.commands()) |command| {
+            if (command.payload == .rectangle and @abs(command.bounds.width - side) < 0.5 and @abs(command.bounds.height - side) < 0.5) box = command.bounds;
+        }
+        const around = box orelse return error.NoBox;
+
+        var mark: ?zui.Rect = null;
+        var paths_drawn: usize = 0;
+        var texts_drawn: usize = 0;
+        for (frame.commands()) |command| {
+            switch (command.payload) {
+                .rectangle => try testing.expectEqual(around, command.bounds),
+                .text => |text| {
+                    texts_drawn += 1;
+                    mark = command.bounds;
+                    switch (drawn) {
+                        .icon_font_glyph => {
+                            try testing.expectEqualStrings("*", text.content);
+                            try testing.expectEqual(@as(u16, icon_font), text.style.font);
+                        },
+                        .fallback_glyph => try testing.expectEqualStrings("\u{2713}", text.content),
+                        .path => {},
+                    }
+                },
+                else => if (comptime ContextType.RenderCommand.draws_paths) {
+                    if (command.payload == .path) {
+                        paths_drawn += 1;
+                        mark = command.bounds;
+                    }
+                },
+            }
+        }
+        try testing.expectEqual(if (drawn == .path) 1 else 0, paths_drawn);
+        try testing.expectEqual(if (drawn == .path) 0 else 1, texts_drawn);
+        try testing.expect(!frame.diagnostics.lowered.contains(.path));
+        try testing.expectEqual(0, frame.diagnostics.missing_icons);
+
+        const check = mark orelse return error.NoCheck;
+        // The test text measures each byte of the three-byte character as a letter, so it is checked across only.
+        try testing.expect(check.y >= around.y and check.y + check.height <= around.y + around.height);
+        if (drawn != .fallback_glyph) try testing.expect(check.x >= around.x and check.x + check.width <= around.x + around.width);
+        if (drawn != .fallback_glyph) try testing.expectApproxEqAbs(around.x + around.width / 2, check.x + check.width / 2, 0.5);
+        try testing.expectApproxEqAbs(around.y + around.height / 2, check.y + check.height / 2, 0.5);
+    };
+}
+
+test "a checked box draws the design's check icon and no filled shape, where paths are drawn and where they are not" {
+    try expectCheckedBoxDrawsOnlyItsCheck(Ui, true, .icon_font_glyph);
+    try expectCheckedBoxDrawsOnlyItsCheck(PathDrawingUi, true, .icon_font_glyph);
+    try expectCheckedBoxDrawsOnlyItsCheck(PathLoweringUi, true, .icon_font_glyph);
+}
+
+test "a checked box without the icon font draws a check as a path where paths are drawn, and the check character elsewhere" {
+    try expectCheckedBoxDrawsOnlyItsCheck(PathDrawingUi, false, .path);
+    try expectCheckedBoxDrawsOnlyItsCheck(Ui, false, .fallback_glyph);
+    try expectCheckedBoxDrawsOnlyItsCheck(PathLoweringUi, false, .fallback_glyph);
 }
 
 const Volume = struct {
