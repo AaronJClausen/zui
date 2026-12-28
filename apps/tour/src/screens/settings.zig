@@ -36,9 +36,6 @@ pub const rules_id: shared.zui.Id = .of("settings.rules");
 pub const restart_banner_id: shared.zui.Id = .of("settings.simulation.restart");
 
 pub const appearance_id: shared.zui.Id = .of("settings.appearance");
-pub const accessibility_id = appearance_id;
-pub const appearance_settings = zui_appearance.all;
-pub const accessibility_settings: []const Setting = &.{};
 
 const scroll_id: shared.zui.Id = .of("settings.scroll");
 pub const sections_id: shared.zui.Id = .of("settings.sections");
