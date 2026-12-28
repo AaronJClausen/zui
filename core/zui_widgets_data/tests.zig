@@ -527,6 +527,23 @@ test "columns wider together than their table keep their widths and scroll sidew
     try testing.expectEqual(0, findings.countOf(.text_cut_short));
 }
 
+test "a table that scrolls both ways ends its rows' text where its bar is drawn, and its last row scrolls clear of the sideways bar's strip" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var harbor: NarrowHarbor = .{ .fleet = .{ .ships = 60 } };
+    for (0..2) |_| _ = try fixture.driver.frame(&harbor, NarrowHarbor.declare, &.{});
+    const body = table_id.child("body");
+    fixture.ui.setScrollOffset(body, .{ 0, 1e6 });
+    for (0..2) |_| _ = try fixture.driver.frame(&harbor, NarrowHarbor.declare, &.{});
+    const frame = try fixture.driver.frame(&harbor, NarrowHarbor.declare, &.{});
+    const last = frame.rectOf(rowId(59)).?;
+    const strip = frame.rectOf(table_id.child("horizontal_track")).?;
+    try testing.expect(last.y + last.height <= strip.y + 0.01);
+    const columns = frame.rectOf(table_id.child("columns")).?;
+    try testing.expectApproxEqAbs(columns.x + columns.width - data.widgets.scrollbarRoom(&fixture.ui), last.x + last.width, 0.01);
+}
+
 test "a numeric cell sits at its column's trailing edge, and the columns line up under their titles" {
     var fixture: Fixture = .{};
     try fixture.init();

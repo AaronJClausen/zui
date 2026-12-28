@@ -228,13 +228,14 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
             const offset = ui.scrollOffset(body_id)[1];
             const visible = zui_widgets.visibleRows(count, offset, view_height, row_height);
-            const overflows = heightOf(count, row_height) > view_height;
-            const gutter = if (overflows) self.widgets.style(ui, .scroll_track, .idle).size[0] else 0;
-
             const columns_id = id.child("columns");
+            const room_below = if (scrollsSideways(ui, id, columns_id)) self.widgets.style(ui, .scroll_track, .idle).size[0] else 0;
+            const overflows = heightOf(count, row_height) + room_below > view_height;
+            const room_beside = if (overflows) self.widgets.scrollbarRoom(ui) else 0;
+
             ui.open(.{ .id = id, .scroll = .{ .horizontal = true, .vertical = false }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = options.width, .height = options.height } } });
             ui.open(.{ .id = columns_id, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both } });
-            self.tableHeader(ui, id, Row, options, state, gutter, &result);
+            self.tableHeader(ui, id, Row, options, state, room_beside, &result);
             ui.open(.{
                 .id = body_id,
                 .focusable = count != 0,
@@ -242,7 +243,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .semantics = .{ .role = .list_box, .label = options.label },
                 .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both },
             });
-            ui.open(.{ .id = rows_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .padding = .{ .right = gutter } } });
+            ui.open(.{ .id = rows_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .padding = .{ .right = room_beside, .bottom = room_below } } });
             visible.spaceBefore(ui);
             const keyboard_on_rows = ui.focused(body_id) and ui.focusVisible();
             for (visible.first..visible.last) |index| {
@@ -257,6 +258,12 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             self.widgets.scrollbar(ui, id, columns_id, .x, .{});
             ui.close();
             return result;
+        }
+
+        fn scrollsSideways(ui: *const Ui, view_id: zui.Id, content_id: zui.Id) bool {
+            const view = ui.rectOf(view_id) orelse return false;
+            const content = ui.rectOf(content_id) orelse return false;
+            return content.width - view.width >= 0.5;
         }
 
         fn tableKeys(ui: *Ui, body_id: zui.Id, comptime Row: type, rows: anytype, count: usize, options: TableOptions(Row), state: *TableState, row_height: f32, view_height: f32, result: *TableResult) void {
@@ -309,11 +316,11 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             if (top + row_height > offset + view_height) ui.setScrollOffset(body_id, .{ 0, top + row_height - view_height });
         }
 
-        fn tableHeader(self: Self, ui: *Ui, id: zui.Id, comptime Row: type, options: TableOptions(Row), state: *TableState, gutter: f32, result: *TableResult) void {
+        fn tableHeader(self: Self, ui: *Ui, id: zui.Id, comptime Row: type, options: TableOptions(Row), state: *TableState, room_beside: f32, result: *TableResult) void {
             const header = self.widgets.style(ui, .table_header, .idle);
             const row_look = self.widgets.style(ui, .table_row, .idle);
             var padding = row_look.padding;
-            padding.right += gutter;
+            padding.right += room_beside;
             ui.open(.{
                 .id = id.child("header"),
                 .decoration = .{ .background = header.background, .border = header.border },
