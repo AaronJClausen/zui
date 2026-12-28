@@ -3736,7 +3736,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// call `endRow`.
             pub fn row(column: ControlColumn, ui: *Ui, content: []const u8, options: LabeledRowOptions) void {
                 var row_options = options;
-                if (column.measures_rows) column.measureRow(ui, &row_options);
+                const kept = ui.state(column.id, ControlColumnState);
+                if (options.id.eql(.none)) row_options.id = column.id.indexedChild("row", kept.rows);
+                kept.rows += 1;
+                if (column.measures_rows and !options.control_below) column.measureRow(ui, kept, row_options.id);
                 column.widgets.labeledRowWith(ui, content, row_options);
                 ui.open(.{ .layout = .{ .sizing = .{ .width = if (options.control_below) .grow else .fit }, .child_alignment = .{ .x = if (options.control_below) .start else .end, .y = .center } } });
                 if (!options.control_below) ui.shareWidth(column.id, .shared);
@@ -3744,15 +3747,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
 
             /// Finds the narrowest row for the next frame's `room`.
-            fn measureRow(column: ControlColumn, ui: *Ui, options: *LabeledRowOptions) void {
-                const kept = ui.state(column.id, ControlColumnState);
-                if (options.id.eql(.none)) options.id = column.id.indexedChild("row", kept.rows);
-                kept.rows += 1;
-                if (options.control_below) return;
-                const room = column.widgets.roomBesideLabel(ui, options.id.hash);
+            fn measureRow(column: ControlColumn, ui: *Ui, kept: *ControlColumnState, row_id: zui.Id) void {
+                const room = column.widgets.roomBesideLabel(ui, row_id.hash);
                 if (room == null or column.room == null or room.? < column.room.?) ui.requestFrame();
                 const narrowest = if (kept.narrowest_row != 0) column.widgets.roomBesideLabel(ui, kept.narrowest_row) else null;
-                if (narrowest == null or (room != null and room.? < narrowest.?)) kept.narrowest_row = options.id.hash;
+                if (narrowest == null or (room != null and room.? < narrowest.?)) kept.narrowest_row = row_id.hash;
             }
 
             pub fn endRow(_: ControlColumn, ui: *Ui) void {
@@ -3787,11 +3786,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// const column = widgets.controlColumnWith(ui, .of("sync.controls"), .{ .width = page_width - 2 * page_padding });
         /// ```
         pub fn controlColumnWith(self: Self, ui: *Ui, id: zui.Id, options: ControlColumnOptions) ControlColumn {
-            if (options.width) |width| return .{ .widgets = self, .id = id, .room = self.roomInRow(ui, width), .measures_rows = false };
             const kept = ui.state(id, ControlColumnState);
-            const room = if (kept.narrowest_row != 0) self.roomBesideLabel(ui, kept.narrowest_row) else null;
+            const narrowest_room = if (kept.narrowest_row != 0) self.roomBesideLabel(ui, kept.narrowest_row) else null;
             kept.* = .{ .narrowest_row = 0, .rows = 0 };
-            return .{ .widgets = self, .id = id, .room = room, .measures_rows = true };
+            const room = if (options.width) |width| self.roomInRow(ui, width) else narrowest_room;
+            return .{ .widgets = self, .id = id, .room = room, .measures_rows = options.width == null };
         }
 
         /// In the last frame's row whose id hashes to `row_hash`.
@@ -4162,29 +4161,40 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return changed;
         }
 
-        /// Draws nothing in the first frame: placed from last frame's
-        /// rectangle.
         fn sliderTicks(self: Self, ui: *Ui, id: zui.Id, thumb_side: f32, fraction: f32, step: f64, options: SliderOptions, state: zui.WidgetState) void {
             const range = options.max - options.min;
             if (step <= 0 or range <= 0) return;
             const intervals = @floor(range / step + 1e-9);
             if (intervals < 1 or intervals > slider_ticks_most) return;
-            const rect = ui.rectOf(id) orelse return ui.requestFrame();
             const filled = self.style(ui, .slider_tick_filled, state);
             const empty = self.style(ui, .slider_tick_empty, state);
-            const travel = rect.width - thumb_side;
+            ui.open(.{
+                .floating = .{ .anchor = .center_left, .attach_point = .center_left, .capture = false, .clip = .target },
+                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(empty.size[1]) }, .padding = .{ .left = thumb_side / 2, .right = thumb_side / 2 } },
+            });
+            ui.open(.{ .id = id.child("travel"), .layout = .{ .sizing = .grow_both } });
             const count: usize = @intFromFloat(intervals);
             for (0..count + 1) |index| {
                 const at: f32 = @floatCast(@as(f64, @floatFromInt(index)) * step / range);
-                if (@abs(at - fraction) * travel < thumb_side / 2) continue;
+                if (@abs(at - fraction) < thumb_hides_tick_within) continue;
                 const tick = if (at < fraction) filled else empty;
+                ui.open(.{
+                    .floating = .{ .anchor = .center_left, .attach_point = .center_left, .capture = false, .clip = .target },
+                    .layout = .{ .sizing = .{ .width = .percent(at), .height = .fixed(tick.size[1]) } },
+                });
                 ui.box(.{
-                    .floating = .{ .attach_to = .parent, .anchor = .center_left, .attach_point = .center_left, .offset = .{ thumb_side / 2 + at * travel - tick.size[0] / 2, 0 }, .capture = false, .clip = .target },
+                    .id = id.indexedChild("tick", index),
+                    .floating = .{ .anchor = .center, .attach_point = .center_right, .capture = false, .clip = .target },
                     .decoration = decorationOf(Ui, tick, false),
                     .layout = .{ .sizing = .{ .width = .fixed(tick.size[0]), .height = .fixed(tick.size[1]) } },
                 });
+                ui.close();
             }
+            ui.close();
+            ui.close();
         }
+
+        const thumb_hides_tick_within = 1e-4;
 
         fn sliderBubble(self: Self, ui: *Ui, thumb_id: zui.Id, comptime Value: type, value: f64, key_step: f64) void {
             const bubble = self.style(ui, .slider_bubble, .idle);
@@ -4737,7 +4747,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         fn declareWindow(self: Self, ui: *Ui, id: zui.Id, backdrop_id: zui.Id, popup: *Popup, selected: usize, labels: []const []const u8, options: DropdownOptions) ColumnOutcome {
             const list = self.style(ui, .dropdown_popup, .idle);
             declareBackdrop(ui, backdrop_id, list.layer);
-            const field_width = if (ui.rectOf(id)) |rect| rect.width else 0;
             const effects = overlayEffects(list, 1, .{ 0.5, 0.5 });
             ui.open(.{
                 .id = id.child("popup"),
@@ -4746,8 +4755,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .semantics = .{ .role = .group, .actions = .initOne(.dismiss) },
                 .floating = .{ .attach_to = .{ .element = id }, .anchor = .center_left, .attach_point = .center_left, .z = list.layer +| 1 },
                 .decoration = overlayDecorationOf(list),
-                .layout = .{ .sizing = .{ .width = .fixed(field_width) } },
             });
+            ui.keepAsWideAs(id);
             const outcome = self.slidingColumn(ui, windowColumnId(id), &popup.highlighted, labels, .{
                 .label = options.label,
                 .reach = popup.window_reach,
@@ -4932,7 +4941,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const list = self.style(ui, .dropdown_popup, .idle);
             const backdrop_layer = list.layer;
             declareBackdrop(ui, backdrop_id, backdrop_layer);
-            const button_width = if (ui.rectOf(id)) |rect| rect.width else 0;
             const entered = entrance(ui, id.child("popup").child("enter"), opening, list.motion);
             const effects = enteringEffects(list, entered);
             ui.open(.{
@@ -4942,12 +4950,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .semantics = .{ .role = .list_box, .actions = .initOne(.dismiss) },
                 .floating = overlayFloating(.{ .anchor = .{ .id = id, .gap = list.gap } }, entered, backdrop_layer +| 1),
                 .decoration = overlayDecorationOf(list),
-                .layout = .{
-                    .direction = .top_to_bottom,
-                    .padding = list.padding,
-                    .sizing = .{ .width = .fitBetween(button_width, std.math.inf(f32)) },
-                },
+                .layout = .{ .direction = .top_to_bottom, .padding = list.padding },
             });
+            ui.keepAsWideAs(id);
             for (labels, 0..) |option_label, index| {
                 const option_id = id.indexedChild("option", index);
                 const option = self.style(ui, if (index == selected) .dropdown_option_selected else .dropdown_option, ui.widgetState(option_id));
@@ -5806,14 +5811,20 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const along = @intFromEnum(axis);
             const overflow = overflowOf(ui, id)[along];
             const offset = ui.scrollOffset(id)[along];
-            if (offset > 0.5) edgeFade(ui, axis, false, surface, faded(surface, 0), look.size[1], options.layer);
-            if (offset < overflow - 0.5) edgeFade(ui, axis, true, faded(surface, 0), surface, look.size[1], options.layer);
+            if (offset > 0.5) edgeFade(ui, id, axis, false, surface, faded(surface, 0), look.size[1], options.layer);
+            if (offset < overflow - 0.5) edgeFade(ui, id, axis, true, faded(surface, 0), surface, look.size[1], options.layer);
         }
 
-        fn edgeFade(ui: *Ui, axis: zui.Axis, at_end: bool, from: Ui.Color, to: Ui.Color, depth: f32, layer: i16) void {
+        fn edgeFadeId(id: zui.Id, axis: zui.Axis, at_end: bool) zui.Id {
+            const at_the_end = if (axis == .y) id.child("vertical_fade") else id.child("horizontal_fade");
+            return if (at_end) at_the_end else at_the_end.child("start");
+        }
+
+        fn edgeFade(ui: *Ui, id: zui.Id, axis: zui.Axis, at_end: bool, from: Ui.Color, to: Ui.Color, depth: f32, layer: i16) void {
             const effects: Ui.Effects = .{ .gradient = .{ .from = from, .to = to, .angle = if (axis == .y) std.math.pi / 2.0 else 0 } };
             const point: zui.AnchorPoint = if (!at_end) .top_left else if (axis == .y) .bottom_left else .top_right;
             ui.box(.{
+                .id = edgeFadeId(id, axis, at_end),
                 .effects = &effects,
                 .floating = .{ .attach_to = .parent, .anchor = point, .attach_point = point, .z = layer, .capture = false, .clip = .target },
                 .layout = .{ .sizing = if (axis == .y) .{ .width = .grow, .height = .fixed(depth) } else .{ .width = .fixed(depth), .height = .grow } },
@@ -5939,29 +5950,51 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return changed;
         }
 
-        /// Draws nothing in the first frame: placed from last frame's
-        /// rectangles.
         fn tabIndicator(self: Self, ui: *Ui, bar_id: zui.Id, tab_id: zui.Id, pill: bool) void {
             if (pill) return self.slidingIndicator(ui, bar_id, tab_id, .tab_pill_thumb, 0, .center_left);
             self.slidingIndicator(ui, bar_id, tab_id, .tab_indicator, self.style(ui, .tab, .idle).padding.left, .bottom_left);
         }
 
+        /// At rest it is as wide as the tab in the frame being declared;
+        /// last frame's rectangles only measure how far it has yet to slide.
         fn slidingIndicator(self: Self, ui: *Ui, bar_id: zui.Id, tab_id: zui.Id, part: Part, label_inset: f32, point: zui.AnchorPoint) void {
-            const bar_rect = ui.rectOf(bar_id) orelse return ui.requestFrame();
-            const tab_rect = ui.rectOf(tab_id) orelse return ui.requestFrame();
             const look = self.style(ui, part, .idle);
+            const slide = indicatorSlide(ui, bar_id, tab_id, look.motion);
+            const effects: Ui.Effects = .{ .shadow = look.shadow };
+            ui.open(.{
+                .id = bar_id.child("indicator"),
+                .floating = .{ .attach_to = .{ .element = tab_id }, .anchor = point, .attach_point = point, .offset = .{ if (slide) |sliding| sliding.offset else 0, 0 }, .z = 0, .capture = false, .clip = .target },
+                .layout = .{ .sizing = .{ .width = if (slide) |sliding| .fixed(sliding.width) else .fit }, .padding = .{ .left = label_inset, .right = label_inset } },
+            });
+            if (slide == null) ui.keepAsWideAs(tab_id);
+            ui.box(.{
+                .decoration = decorationOf(Ui, look, false),
+                .effects = if (look.shadow != null) &effects else null,
+                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(look.size[1]) } },
+            });
+            ui.close();
+        }
+
+        const IndicatorSlide = struct { offset: f32, width: f32 };
+
+        /// Null at rest.
+        fn indicatorSlide(ui: *Ui, bar_id: zui.Id, tab_id: zui.Id, motion: Motion) ?IndicatorSlide {
+            const bar_rect = ui.rectOf(bar_id) orelse {
+                ui.requestFrame();
+                return null;
+            };
+            const tab_rect = ui.rectOf(tab_id) orelse {
+                ui.requestFrame();
+                return null;
+            };
             const from_start = if (ui.mirrored())
                 (bar_rect.x + bar_rect.width) - (tab_rect.x + tab_rect.width)
             else
                 tab_rect.x - bar_rect.x;
-            const placed = animate(ui, bar_id.child("indicator"), [2]f32, .{ from_start + label_inset, @max(tab_rect.width - 2 * label_inset, 0) }, look.motion);
-            const effects: Ui.Effects = .{ .shadow = look.shadow };
-            ui.box(.{
-                .floating = .{ .attach_to = .parent, .anchor = point, .attach_point = point, .offset = .{ placed[0], 0 }, .z = 0, .capture = false },
-                .decoration = decorationOf(Ui, look, false),
-                .effects = if (look.shadow != null) &effects else null,
-                .layout = .{ .sizing = .{ .width = .fixed(placed[1]), .height = .fixed(look.size[1]) } },
-            });
+            const at_rest: [2]f32 = .{ from_start, tab_rect.width };
+            const placed = animate(ui, bar_id.child("indicator"), [2]f32, at_rest, motion);
+            if (std.meta.eql(placed, at_rest)) return null;
+            return .{ .offset = placed[0] - from_start, .width = @max(placed[1], 0) };
         }
 
         pub const NavigationListOptions = struct {
@@ -6951,10 +6984,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             focus_on_close: u64,
             item_count: u8,
             disabled_items: u64,
-            leading_column: bool,
             declared: u8,
             declared_disabled: u64,
-            declared_leading: bool,
             focused_item: u8,
             typed: u8,
             typed_after_focus: u8,
@@ -6994,10 +7025,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             pub fn end(opened: Menu, ui: *Ui) void {
                 ui.close();
                 const state = opened.state;
-                if (state.declared_leading != state.leading_column) ui.requestFrame();
                 state.item_count = state.declared;
                 state.disabled_items = state.declared_disabled;
-                state.leading_column = state.declared_leading;
                 const jump = if (state.typed_after_focus != no_item) state.typed_after_focus else state.typed_first;
                 if (jump != no_item) ui.requestFocus(menuItemId(opened.id, jump));
             }
@@ -7079,7 +7108,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             }
             state.declared = 0;
             state.declared_disabled = 0;
-            state.declared_leading = false;
             state.focused_item = no_item;
             state.typed_after_focus = no_item;
             state.typed_first = no_item;
@@ -7160,8 +7188,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (state.declared < no_item - 1) state.declared += 1;
             const item_id = menuItemId(opened.id, index);
             if (options.disabled and index < menu_items_tracked) state.declared_disabled |= @as(u64, 1) << @intCast(index);
-            const leading = options.checked != null or options.icon != null;
-            if (leading) state.declared_leading = true;
             if (state.typed != 0 and !options.disabled and content.len != 0 and std.ascii.toLower(content[0]) == state.typed) {
                 if (state.typed_first == no_item) state.typed_first = @intCast(index);
                 if (state.typed_after_focus == no_item and (state.focused_item == no_item or index > state.focused_item)) state.typed_after_focus = @intCast(index);
@@ -7185,11 +7211,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .layout = .{
                     .sizing = .{ .width = .grow, .height = .fixed(look.size[1]) },
                     .padding = look.padding,
-                    .child_gap = look.gap,
                     .child_alignment = .{ .y = .center },
                 },
             });
-            if (state.leading_column or leading) {
+            ui.open(.{});
+            ui.shareWidth(opened.id.child("leading"), .shared);
+            if (options.checked != null or options.icon != null) {
+                ui.open(.{ .layout = .{ .padding = .{ .right = look.gap } } });
                 var check = self.style(ui, .menu_check, item_state);
                 check.size[0] = @max(check.size[0], look.text.size);
                 check.text.size = look.text.size;
@@ -7200,12 +7228,14 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     if (options.icon) |name| self.icon(ui, name, self.style(ui, .menu_icon, item_state));
                 }
                 ui.close();
+                ui.close();
             }
+            ui.close();
             centeredText(ui, content, singleLine(look.text), .vertical);
             if (options.shortcut.len != 0) {
                 const shortcut = self.style(ui, .menu_shortcut, item_state);
                 var room: zui.Sizing = .grow;
-                room.min = shortcut.gap;
+                room.min = shortcut.gap + 2 * look.gap;
                 ui.box(.{ .layout = .{ .sizing = .{ .width = room } } });
                 var shortcut_style = singleLine(shortcut.text);
                 if (options.danger) shortcut_style.color = look.text.color;

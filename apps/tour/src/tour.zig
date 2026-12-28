@@ -96,6 +96,14 @@ const ids = zui.ids(.{
 
 pub const stage_id = ids.stage;
 pub const stage_padding = 16;
+
+/// A screen's width where it fits the window, before a frame has measured the
+/// screen itself: from the stage, which every screen shares, or in the first
+/// frame of all from the room the rail leaves.
+pub fn screenWidth(ui: anytype) f32 {
+    const stage_width = if (ui.rectOf(stage_id)) |stage| stage.width else ui.viewport()[0] - rail_least_width;
+    return @max(0, stage_width - 2 * stage_padding);
+}
 pub const rail_screens_id = ids.@"rail.screens";
 pub const root_id = ids.root;
 pub const rail_id = ids.rail;
@@ -431,7 +439,8 @@ pub fn Tour(comptime kit: type) type {
             // The bars are as wide as what they hold, so in a window narrower
             // than they are, all of it scrolls sideways.
             ui.open(.{ .id = ids.window, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .mirrored = tour.rootMirrored() }, .scroll = .{ .horizontal = true, .vertical = false } });
-            ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .{ .bottom = frame_shell.sidewaysStripRoom(ui, ids.window, ids.root) } }, .decoration = .{ .background = frame_shell.windowBackground() } });
+            ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both }, .decoration = .{ .background = frame_shell.windowBackground() } });
+            ui.padWhenOverflowing(ids.window, .x, frame_shell.scrollStripRoom(ui));
             tour.titleBar(ui, &frame_shell);
             tour.roleStrip(ui, &frame_shell);
             tour.trainingBanner(ui, &frame_shell);
@@ -443,14 +452,12 @@ pub fn Tour(comptime kit: type) type {
                 // screen scrolls instead of pushing the title bar off. Not
                 // vertically: zui never shrinks children along a scrolled main
                 // axis, so screens' own scrolls would overflow.
-                const stage_content_id = kit.Shell.ScrollPane.contentId(ids.stage);
-                var padding: zui.Edges = .all(stage_padding);
-                padding.bottom = @max(padding.bottom, frame_shell.sidewaysStripRoom(ui, ids.stage, stage_content_id));
                 const stage = frame_shell.scrollPane(ui, .{
                     .id = ids.stage,
                     .layout = .{ .sizing = .grow_both },
                     .scroll = .{ .horizontal = true, .vertical = false },
-                }, .{ .direction = .top_to_bottom, .padding = padding, .child_gap = 12 });
+                }, .{ .direction = .top_to_bottom, .padding = .all(stage_padding), .child_gap = 12 });
+                ui.padWhenOverflowing(ids.stage, .x, @max(frame_shell.scrollStripRoom(ui) - stage_padding, 0));
                 tour.pageHeader(ui, &frame_shell);
                 tour.declareScreen(ui, &frame_shell);
                 stage.end(ui);

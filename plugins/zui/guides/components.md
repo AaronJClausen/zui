@@ -70,6 +70,13 @@ pub fn declare(ui: *Ui, kit: Kit, id: zui.Id, options: Options) bool {
   across the floor without the layout keeping room for it. Neighbours'
   grown regions may overlap; the nearer box takes the pointer, and a
   point on a drawn box always goes to its element.
+- What stands at a place along a length is declared by its share, so it
+  is right in the first frame and in the one that changes the length: a
+  `.percent` box with the mark floated at its end, or weights either
+  side. Room for a scrollbar is
+  `ui.padWhenOverflowing(view_id, .y, widgets.scrollbarRoom(ui))` after
+  `open`, and a part as wide as another is `ui.keepAsWideAs(other_id)`.
+  `ui.rectOf` answers last frame's: use it for pointer mathematics.
 - `zui_widgets.focusShown(ui, id)` says whether to draw the focus ring:
   `ui.focused(id) and ui.focusVisible()`, so a click does not leave a
   ring and Tab does. `widgetState` answers `.hovered` before `.focused`,

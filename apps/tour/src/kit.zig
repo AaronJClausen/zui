@@ -523,14 +523,6 @@ pub fn Kit(comptime spec: Spec) type {
                 }
             };
 
-            /// The room beneath `content_id` for the strip of the bar along the
-            /// bottom of `view_id`: none unless it scrolled sideways last frame.
-            pub fn sidewaysStripRoom(self: *const Shell, ui: *Ui, view_id: zui.Id, content_id: zui.Id) f32 {
-                const view = ui.rectOf(view_id) orelse return 0;
-                const content = ui.rectOf(content_id) orelse return 0;
-                return if (content.width - view.width >= 0.5) self.scrollStripRoom(ui) else 0;
-            }
-
             /// How far a scrollbar's strip takes the pointer in from the edge,
             /// which a small control keeps clear of.
             pub fn scrollStripRoom(self: *const Shell, ui: *Ui) f32 {

@@ -397,22 +397,30 @@ pub fn Using(comptime kit: type) type {
                     .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(approach_height) } },
                     .decoration = .{ .background = colors.get(.surface_sunken), .corner_radius = .all(6) },
                 });
-                const width = if (ui.rectOf(approach_id)) |rect| rect.width else 600;
-                const room = width - quay_width - hull_width;
-                const channel_share = 0.6 * room;
                 const metres: f32 = @floatFromInt(recorded.metres_to_quay);
-                const stern = @max(0, if (recorded.metres_to_quay > berthing_metres)
+                const channel_share = 0.6;
+                const stern_share = @max(0, if (recorded.metres_to_quay > berthing_metres)
                     channel_share * (1 - (metres - berthing_metres) / channel_metres)
                 else
-                    channel_share + (room - channel_share) * (1 - metres / berthing_metres));
+                    channel_share + (1 - channel_share) * (1 - metres / berthing_metres));
                 const top = (approach_height - hull_height) / 2;
                 const struck = self.replay.tick >= self.contactTick();
-                placeBox(ui, .{ .x = width - quay_width, .y = 0, .width = quay_width, .height = approach_height }, .{ .background = colors.get(.outline) });
-                placeBox(ui, .{ .x = channel_share + hull_width, .y = 4, .width = 1, .height = approach_height - 8 }, .{ .background = colors.get(.outline_muted) });
-                placeBox(ui, .{ .x = stern, .y = top, .width = hull_width, .height = hull_height }, .{ .background = if (struck) colors.get(.danger) else colors.get(.accent), .corner_radius = .all(4) });
-                for (0..recorded.tugs_fast) |tug| {
-                    placeBox(ui, .{ .x = stern + 8 + @as(f32, @floatFromInt(tug)) * (tug_side + 6), .y = top + hull_height + 4, .width = tug_side, .height = tug_side }, .{ .background = colors.get(.warning), .corner_radius = .all(tug_side / 2) });
+                ui.open(.{ .layout = .{ .sizing = .grow_both, .padding = .{ .right = hull_width } } });
+                {
+                    ui.open(.{ .layout = .{ .sizing = .grow_both } });
+                    defer ui.close();
+                    openWay(ui, channel_share);
+                    placeAtWaysEnd(ui, .{ .x = hull_width, .y = 4, .width = 1, .height = approach_height - 8 }, .{ .background = colors.get(.outline_muted) });
+                    ui.close();
+                    openWay(ui, stern_share);
+                    placeAtWaysEnd(ui, .{ .x = 0, .y = top, .width = hull_width, .height = hull_height }, .{ .background = if (struck) colors.get(.danger) else colors.get(.accent), .corner_radius = .all(4) });
+                    for (0..recorded.tugs_fast) |tug| {
+                        placeAtWaysEnd(ui, .{ .x = 8 + @as(f32, @floatFromInt(tug)) * (tug_side + 6), .y = top + hull_height + 4, .width = tug_side, .height = tug_side }, .{ .background = colors.get(.warning), .corner_radius = .all(tug_side / 2) });
+                    }
+                    ui.close();
                 }
+                ui.close();
+                ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(quay_width), .height = .grow } }, .decoration = .{ .background = colors.get(.outline) } });
                 ui.close();
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 16 } });
                 defer ui.close();
@@ -427,9 +435,16 @@ pub fn Using(comptime kit: type) type {
                 return contact.tick;
             }
 
-            fn placeBox(ui: *Ui, at: zui.Rect, decoration: Ui.Decoration) void {
+            fn openWay(ui: *Ui, share: f32) void {
+                ui.open(.{
+                    .floating = .{ .capture = false, .clip = .target },
+                    .layout = .{ .sizing = .{ .width = .percent(share), .height = .grow } },
+                });
+            }
+
+            fn placeAtWaysEnd(ui: *Ui, at: zui.Rect, decoration: Ui.Decoration) void {
                 ui.box(.{
-                    .floating = .{ .offset = .{ at.x, at.y }, .capture = false, .clip = .target },
+                    .floating = .{ .attach_point = .top_right, .offset = .{ at.x, at.y }, .capture = false, .clip = .target },
                     .layout = .{ .sizing = .{ .width = .fixed(@max(at.width, 0)), .height = .fixed(@max(at.height, 0)) } },
                     .decoration = decoration,
                 });

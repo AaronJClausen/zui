@@ -1075,9 +1075,10 @@ test "the underline slides to the selected tab through the toggle spring, and la
     var app: Project = .{};
     const accent = tokens.colors.get(.idle).get(.accent);
     var frame = try driver.frame(&app, Project.declare, &.{});
-    try testing.expectEqual(@as(?zui.Rect, null), Project.indicator(frame, accent));
+    const opened = Project.indicator(frame, accent).?;
     try testing.expect(fixture.ui.nextFrame() != .on_event);
     frame = try driver.frame(&app, Project.declare, &.{});
+    try testing.expectEqual(opened, Project.indicator(frame, accent).?);
 
     const padding = tokens.space(.m);
     const first = frame.rectOf(Project.tabId(0)).?;

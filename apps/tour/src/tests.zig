@@ -29,6 +29,7 @@ test {
     _ = @import("pseudo_states_tests.zig");
     _ = @import("corners_tests.zig");
     _ = @import("misplacement_tests.zig");
+    _ = @import("late_moves_tests.zig");
     _ = @import("reach_tests.zig");
 }
 

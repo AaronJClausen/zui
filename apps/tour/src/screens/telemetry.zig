@@ -519,8 +519,9 @@ pub fn Using(comptime kit: type) type {
                         .layout = .{ .sizing = .grow_both },
                         .scroll = .both,
                         .semantics = .{ .role = .scroll_area, .label = shell.message(.telemetry_title, .{}) },
-                    }, .{ .direction = .top_to_bottom, .padding = .{ .bottom = room_beneath_rows } });
+                    }, .{ .direction = .top_to_bottom });
                     defer list.end(ui);
+                    if (self.match_count != 0) ui.padWhenOverflowing(list_id, .x, bar_room);
                     if (self.match_count != 0) ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(content_width) } } });
                     ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(@as(f32, @floatFromInt(first)) * row_height) } } });
                     for (first..last) |index| self.row(ui, shell, &self.kept[self.matches[index]], row_height);
@@ -531,6 +532,9 @@ pub fn Using(comptime kit: type) type {
                         ui.close();
                     }
                 }
+                // The layout stops it at the end, which last frame's view may
+                // fall short of.
+                if (self.following) ui.setScrollOffset(list_id, .{ sideways_offset, content_height });
                 self.statusLine(ui, shell, first, last);
             }
 

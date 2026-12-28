@@ -2763,6 +2763,43 @@ test "a slider's ticks scroll out of sight with the slider, never over what is a
     try testing.expectEqual(0, try ScrolledSteps.ticksShownInside(frame, list));
 }
 
+const ResizedSteps = struct {
+    const id: zui.Id = .of("resized.steps");
+    level: f32 = 0.5,
+    width: f32 = 0,
+
+    fn declare(app: *ResizedSteps, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(app.width) } } });
+        _ = widgets.slider(ui, id, &app.level, .{ .step = 0.25, .ticks = true });
+        ui.close();
+    }
+};
+
+test "a slider's ticks are centered on their values in the first frame and in the frame its width changes, in both directions" {
+    for (std.enums.values(zui.ReadingDirection)) |direction| {
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var app: ResizedSteps = .{};
+        const turned: zui.Event = .{ .environment = .{ .direction = direction } };
+        for ([_]f32{ 300, 200, 417, 417 }) |width| {
+            app.width = width;
+            const frame = try fixture.driver.frame(&app, ResizedSteps.declare, &.{turned});
+            const slider = frame.rectOf(ResizedSteps.id).?;
+            try testing.expectEqual(width, slider.width);
+            const thumb = frame.rectOf(ResizedSteps.id.child("thumb")).?;
+            for ([_]usize{ 0, 1, 3, 4 }) |index| {
+                const tick = frame.rectOf(ResizedSteps.id.indexedChild("tick", index)).?;
+                const along = thumb.width / 2 + @as(f32, @floatFromInt(index)) / 4 * (slider.width - thumb.width);
+                const center = if (direction == .right_to_left) slider.x + slider.width - along else slider.x + along;
+                try testing.expectApproxEqAbs(center, tick.x + tick.width / 2, 0.5);
+                try testing.expectApproxEqAbs(slider.y + slider.height / 2, tick.y + tick.height / 2, 0.5);
+            }
+            try testing.expectEqual(null, frame.rectOf(ResizedSteps.id.indexedChild("tick", 2)));
+        }
+    }
+}
+
 const ShapedUi = zui.Context(.{ .limits = limits, .Text = Text, .corner_shapes = .initFull() });
 const ShapedWidgets = zui_widgets.Widgets(ShapedUi, zui_widgets.DesignSkin(ShapedUi));
 

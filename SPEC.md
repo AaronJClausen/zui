@@ -679,7 +679,12 @@ not read `rectOf`, which has no answer in its first frame and last
 frame's after a resize: `zui_adaptive` hands each pane its exact width
 and height before its content is declared (§19.19.4), and a panel beside
 another element names the sides it may take, `Floating.beside`, for the
-layout to choose from once it knows the panel's size (§8.4).
+layout to choose from once it knows the panel's size (§8.4). A mark
+along a length is a `percent` or a weight of it, room for a scrollbar is
+asked for with `padWhenOverflowing`, and a list keeps its field's width
+with `keepAsWideAs` (§8.1), each settled in the frame that declares it.
+What is left for `rectOf` is pointer mathematics, revealing a row and
+choosing the rows a list declares.
 
 ### 6.8 Relay, replay and determinism
 
@@ -1657,6 +1662,21 @@ The meanings, which follow CSS where CSS has an answer:
   together, once, so the outer members may end wider than their track.
   An element keeps the first track it joins. It is a call rather than a
   `Layout` field because `Layout` has no byte free.
+- **A followed size** gives an element a length that depends on how
+  another came out, in the frame both are declared.
+  `ui.padWhenOverflowing(view, axis, padding)`, after the element's
+  `open`, pads it by `padding` more while the content of `view` is at
+  least half a unit longer than `view` along `axis`: at its end for
+  `.y`, at its bottom for `.x`, where that axis's scrollbar lies. So
+  content keeps clear of a bar from the frame it first overflows, and so
+  does a heading outside the view. `ui.keepAsWideAs(target)` makes an
+  element whose width is `fit` or grows at least as wide as `target`,
+  within its own `max`; the target is any element outside it, declared
+  before or after. An id that no element of the frame has is followed as
+  nothing. Room for one bar may make the other axis overflow, so padding
+  taken while a frame settles is kept until the next frame. At most
+  `max_elements` lengths are followed in a frame; one past them is
+  reported on that limit (§17.2).
 
 ### 8.2 Passes
 
@@ -1681,6 +1701,14 @@ pass 2, once for each level of tracks inside tracks: each run holds the
 members of the tracks resolved so far at their track's width, so their
 ancestors fit them. A frame without a track tests one bit and does no
 other work for it.
+
+A frame in which an element follows a size (§8.1) runs passes 1 to 5,
+compares each followed length with what the element took, and runs them
+again, at most four times, while one differs. Each element starts from
+the length it ended the last frame with, so a frame is sized twice only
+when a followed length changes: when a view first overflows, a list
+opens or its field is resized. A frame in which nothing follows a size
+tests one bit.
 
 **Every box lies on whole device steps.** A step is one pixel of the
 frame's `scale × zoom`, or one cell in a terminal, whose two axes
@@ -8717,19 +8745,19 @@ declares what follows the content: the scroll area's scrollbars and edge
 fades, the group box's description.
 
 The scrollbar lies over the content's edge and takes no space. A strip
-24 units wide takes the pointer there from the first frame, whether or
-not anything of the bar is drawn: a click pages toward it, a press held
-pages until the thumb is under the pointer, and the thumb is dragged
-from anywhere across it. With `.strip_click = .jumps` the thumb goes
-under the pointer at the press instead, and is dragged from there. A
-control beneath the strip is not pressed through it, until
-`11-polish:116-controls-under-scrollbar` settles what becomes of one
-(§22). No track is drawn, only the thumb: 4 units at rest, and 8 and
-darker while the pointer is over the strip. It fades 1.6 s after
-scrolling stops, but not while the pointer is over the strip or the
-container shows the keyboard focus, nor where the environment's
-`scroll_bars` is `always` (§7.2), which keeps it shown whenever the
-content does not fit.
+24 units wide takes the pointer there once a frame has measured that the
+content overflows, whether or not anything of the bar is drawn: a click
+pages toward it, a press held pages until the thumb is under the
+pointer, and the thumb is dragged from anywhere across it. With
+`.strip_click = .jumps` the thumb goes under the pointer at the press
+instead, and is dragged from there. A control beneath the strip is not
+pressed through it, until `11-polish:116-controls-under-scrollbar`
+settles what becomes of one (§22). No track is drawn, only the thumb: 4
+units at rest, and 8 and darker while the pointer is over the strip. It
+fades 1.6 s after scrolling stops, but not while the pointer is over the
+strip or the container shows the keyboard focus, nor where the
+environment's `scroll_bars` is `always` (§7.2), which keeps it shown
+whenever the content does not fit.
 
 Under a finger the thumb only shows the place, and a swipe along the
 strip scrolls the content as it does anywhere. After two flicks one way,
@@ -8753,7 +8781,8 @@ default. A scroll area takes these in `.scrollbar`; the bar is a
 function of its own, `scrollbar`, for any scroll container that holds
 its content in one child, which may keep it shown whatever the setting
 (`.shown = .always`). `scrollbarRoom` is how wide it draws, for content
-that must not lie beneath it, as a code view's lines must not.
+that must not lie beneath it, as a code view's lines must not, which
+pads them with `padWhenOverflowing` (§8.1).
 
 Tabs and the navigation list keep only the selected tab or row in the
 Tab order, and the arrow keys move the selection and the focus with it.
@@ -8834,29 +8863,31 @@ each fading with its distance from the field; the arrow keys, Page Up,
 Page Down, Home, End, the wheel and a drag slide the column, which comes
 to rest on an option, Enter, Space or a click on a row chooses, and
 Escape closes. Where the screen has no room for a row above and below
-the field, it opens as a list. That column is `slidingColumn`, on its
-own a window `2 * reach + 1` rows tall over `*usize` and the labels; its
-`ColumnTreatment` is `fade` (an ease-out, rows fading evenly), `drum` (a
-spring that swings past its rest, rows fading faster and shrinking where
-transforms are drawn) or `band` (an ease in and out, rows fading only at
-the window's ends), each timed and paced by `dropdown_popup`'s motion,
-`Tokens.motion.popover_enter`, and so landing at once where reduced
-motion drops its pace. A row fades under a veil of the popup's surface
-rather than in its own color, so the contrast audit reads its label as
-designed; the disclosure's chevron turns through
-`Tokens.motion.disclosure` and is drawn unturned once at rest, a pressed
-button shrinks through `motion.press` and a checkbox's mark grows in and
-out through `motion.check`, each landing at once under reduced motion. A
-checkbox, a filter chip, a radio option and a switch move both ways by
-one value from 0 to 1, `motion.check` for the first three and the
-thumb's spring, `motion.toggle`, for the switch: the mark, check or dot
-is declared while it is above 0, and the fill, the border and the
-thumb's color mix by it between the two styles of the state the control
-is in, so hover and focus answer at once. A checkbox's mark is the
-design's `check` icon in `on_accent`, centered by its ink and sized to
-the box, fading and growing by that value; without the icon font it is a
-short stroked path where the context draws paths, and the skin's "✓"
-elsewhere and among a terminal's cells, never a filled shape, which
+the field, it opens as a list. It chooses between the two in the click
+that opens it, from the field as it was on the screen, and either is at
+least as wide as the field in every frame. That column is
+`slidingColumn`, on its own a window `2 * reach + 1` rows tall over
+`*usize` and the labels; its `ColumnTreatment` is `fade` (an ease-out,
+rows fading evenly), `drum` (a spring that swings past its rest, rows
+fading faster and shrinking where transforms are drawn) or `band` (an
+ease in and out, rows fading only at the window's ends), each timed and
+paced by `dropdown_popup`'s motion, `Tokens.motion.popover_enter`, and
+so landing at once where reduced motion drops its pace. A row fades
+under a veil of the popup's surface rather than in its own color, so the
+contrast audit reads its label as designed; the disclosure's chevron
+turns through `Tokens.motion.disclosure` and is drawn unturned once at
+rest, a pressed button shrinks through `motion.press` and a checkbox's
+mark grows in and out through `motion.check`, each landing at once under
+reduced motion. A checkbox, a filter chip, a radio option and a switch
+move both ways by one value from 0 to 1, `motion.check` for the first
+three and the thumb's spring, `motion.toggle`, for the switch: the mark,
+check or dot is declared while it is above 0, and the fill, the border
+and the thumb's color mix by it between the two styles of the state the
+control is in, so hover and focus answer at once. A checkbox's mark is
+the design's `check` icon in `on_accent`, centered by its ink and sized
+to the box, fading and growing by that value; without the icon font it
+is a short stroked path where the context draws paths, and the skin's
+"✓" elsewhere and among a terminal's cells, never a filled shape, which
 would read as a radio button. A skin draws icons through an optional
 `zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin` answers from
 `Tokens.icon`. A component's own indicator without one falls back to the

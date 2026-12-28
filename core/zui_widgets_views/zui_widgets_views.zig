@@ -190,7 +190,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
             var offset = ui.scrollOffset(body_id)[1];
             if (options.follow_tail) |follow| {
-                if (follow.* and state.following_last_frame and offset < state.offset_last_frame - scroll_away_tolerance) follow.* = false;
+                if (follow.* and state.following_last_frame and offset < @min(state.offset_last_frame, end_offset) - scroll_away_tolerance) follow.* = false;
                 if (ui.clicked(latest_id)) follow.* = true;
             }
             if (ui.focused(body_id)) offset = codeKeys(ui, body_id, columns_id, options, offset, line_height, view_height, end_offset);
@@ -201,7 +201,6 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             }
 
             const visible = zui_widgets.visibleRows(count, offset, view_height, line_height);
-            const right_room = if (content_height > view_height) self.widgets.scrollbarRoom(ui) else 0;
             for (visible.first..visible.last) |index| state.widest_line = @max(state.widest_line, self.codeLineWidth(ui, index, LineSource.at(lines, index), options));
             state.offset_last_frame = offset;
             state.line_height = line_height;
@@ -221,7 +220,10 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both },
             });
             const content_id = id.child("content");
-            ui.open(.{ .id = content_id, .layout = .{ .sizing = .{ .width = .grow }, .padding = .{ .right = right_room, .bottom = bottom_room } } });
+            ui.open(.{ .id = content_id, .layout = .{ .sizing = .{ .width = .grow } } });
+            const bar_room = self.widgets.scrollbarRoom(ui);
+            ui.padWhenOverflowing(body_id, .y, bar_room);
+            ui.padWhenOverflowing(columns_id, .x, bar_room);
             if (options.line_numbers) self.codeGutter(ui, visible);
             ui.open(.{ .id = columns_id, .scroll = .{ .horizontal = true, .vertical = false }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
             const lines_id = id.child("lines");
@@ -235,15 +237,19 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             ui.close();
             self.widgets.scrollbar(ui, body_id, content_id, .y, .{});
             ui.close();
+            // The layout stops it at the end of this frame's content, which
+            // the end known before it may fall short of.
+            if (following) ui.setScrollOffset(body_id, .{ 0, end_offset + content_height });
             self.columnsScrollbar(ui, body_id, columns_id, lines_id);
             if (!following and options.follow_tail != null and offset < end_offset - scroll_away_tolerance) {
                 ui.open(.{ .floating = .{
                     .attach_to = .{ .element = body_id },
                     .anchor = .bottom_center,
                     .attach_point = .bottom_center,
-                    .offset = .{ 0, -container.padding.bottom - bottom_room },
+                    .offset = .{ 0, -container.padding.bottom },
                     .z = 1,
                 } });
+                ui.padWhenOverflowing(columns_id, .x, bar_room);
                 _ = self.widgets.chip(ui, latest_id, latest_label, .{});
                 ui.close();
             }
@@ -258,6 +264,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             const lines = ui.rectOf(lines_id) orelse return;
             if (lines.width - columns.width < 0.5) return;
             ui.open(.{
+                .id = columns_id.child("bar"),
                 .floating = .{ .attach_to = .{ .element = body_id }, .anchor = .bottom_left, .attach_point = .bottom_left, .offset = .{ columns.x - body.x, 0 }, .z = 0, .capture = false, .clip = .target },
                 .layout = .{ .sizing = .{ .width = .fixed(columns.width), .height = .fixed(self.widgets.style(ui, .scroll_track, .idle).size[0]) } },
             });
@@ -743,11 +750,6 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             const changed = moved != playhead.*;
             playhead.* = moved;
 
-            const along = struct {
-                fn x(at: f64, whole: f64, span: f32) f32 {
-                    return @floatCast(std.math.clamp(at / whole, 0, 1) * span);
-                }
-            };
             const height = track.size[1];
             ui.open(.{
                 .id = id,
@@ -768,22 +770,52 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             });
             const range = self.widgets.style(ui, .timeline_range, .idle);
             for (options.ranges) |span| {
-                const left = along.x(@min(span.start, span.end), duration, width);
-                const right = along.x(@max(span.start, span.end), duration, width);
-                floatingBox(ui, .{ left, 0 }, .{ right - left, height }, .{ .background = range.background, .border = range.border, .corner_radius = range.corner_radius, .corner_shape = range.corner_shape }, 0);
+                const start = shareOf(@min(span.start, span.end), duration);
+                const end = shareOf(@max(span.start, span.end), duration);
+                openUpTo(ui, end, height);
+                ui.box(.{ .layout = .{ .sizing = .{ .width = .percent(if (end > 0) start / end else 0) } } });
+                ui.box(.{
+                    .decoration = .{ .background = range.background, .border = range.border, .corner_radius = range.corner_radius, .corner_shape = range.corner_shape },
+                    .layout = .{ .sizing = .grow_both },
+                });
+                ui.close();
             }
             const marker = self.widgets.style(ui, .timeline_marker, .idle);
             for (options.markers) |at| {
-                dot(ui, marker, marker.background, .{ along.x(at, duration, width), height / 2 }, 1);
+                openUpTo(ui, shareOf(at, duration), height);
+                markAtEnd(ui, .center, .center_right, @splat(marker.size[0]), decorationOf(Ui, marker, false), 1);
+                ui.close();
             }
             const line = self.widgets.style(ui, .timeline_playhead, .idle);
-            const playhead_x = along.x(moved, duration, width);
-            floatingBox(ui, .{ playhead_x - line.size[0] / 2, 0 }, .{ line.size[0], height }, .{ .background = line.background }, 2);
-            dot(ui, handle, handle.background, .{ playhead_x, 0 }, 3);
+            openUpTo(ui, shareOf(moved, duration), height);
+            markAtEnd(ui, .top_center, .top_right, .{ line.size[0], height }, .{ .background = line.background }, 2);
+            markAtEnd(ui, .center, .top_right, @splat(handle.size[0]), decorationOf(Ui, handle, false), 3);
+            ui.close();
             ui.close();
             self.timelineTicks(ui, duration, width);
             ui.close();
             return changed;
+        }
+
+        fn shareOf(at: f64, duration: f64) f32 {
+            return @floatCast(std.math.clamp(at / duration, 0, 1));
+        }
+
+        /// A box from its parent's start to `share` of its width, drawn
+        /// nowhere. The caller closes it.
+        fn openUpTo(ui: *Ui, share: f32, height: f32) void {
+            ui.open(.{
+                .floating = floatingAt(.{ 0, 0 }, 0),
+                .layout = .{ .sizing = .{ .width = .percent(share), .height = .fixed(height) } },
+            });
+        }
+
+        fn markAtEnd(ui: *Ui, anchor: zui.AnchorPoint, attach_point: zui.AnchorPoint, size: [2]f32, decoration: Ui.Decoration, z: i16) void {
+            ui.box(.{
+                .floating = .{ .anchor = anchor, .attach_point = attach_point, .z = z, .capture = false, .clip = .target },
+                .decoration = decoration,
+                .layout = .{ .sizing = .{ .width = .fixed(size[0]), .height = .fixed(size[1]) } },
+            });
         }
 
         fn timelineKeys(ui: *Ui, options: TimelineOptions, playhead: f64, step: f64, duration: f64) f64 {
@@ -816,16 +848,27 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             var index: usize = 0;
             while (@as(f64, @floatFromInt(index)) * tick_step <= duration * (1 + flat_span)) : (index += 1) {
                 const at = @as(f64, @floatFromInt(index)) * tick_step;
-                const x: f32 = @floatCast(at / duration * @as(f64, width));
+                const share = shareOf(at, duration);
                 const is_major = !minor_shown or index % minor_ticks_per_major == 0;
                 const length = if (is_major) tick.size[1] else tick.size[1] / 2;
-                floatingBox(ui, .{ @min(x, width - tick.size[0]), 0 }, .{ tick.size[0], length }, .{ .background = tick.background }, 0);
+                const at_the_end = (1 - share) * width < tick.size[0];
+                openUpTo(ui, share, length);
+                markAtEnd(ui, if (at_the_end) .top_right else .top_left, .top_right, .{ tick.size[0], length }, .{ .background = tick.background }, 0);
+                ui.close();
                 if (!is_major) continue;
                 var time_buffer: [number_capacity]u8 = undefined;
                 const time = timeText(&time_buffer, at, major);
                 const half = ui.measureText(time, label_text)[0] / 2;
-                ui.open(.{ .floating = .{ .anchor = .top_center, .attach_point = .top_left, .offset = .{ std.math.clamp(x, half, @max(width - half, half)), tick.size[1] }, .z = 0, .capture = false } });
+                ui.open(.{
+                    .floating = floatingAt(.{ 0, tick.size[1] }, 0),
+                    .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(label_height) } },
+                });
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .{ .rule = .grow_from_min, .amount = share, .min = half } } } });
+                ui.open(.{ .floating = .{ .anchor = .top_center, .attach_point = .top_right, .z = 0, .capture = false, .clip = .target } });
                 ui.text(time, label_text);
+                ui.close();
+                ui.close();
+                ui.box(.{ .layout = .{ .sizing = .{ .width = .{ .rule = .grow_from_min, .amount = 1 - share, .min = half } } } });
                 ui.close();
             }
             ui.close();

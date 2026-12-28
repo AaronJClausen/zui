@@ -3,6 +3,7 @@ const zui = @import("zui");
 const zui_glyphs = @import("zui_glyphs");
 const zui_design = @import("zui_design");
 const messages_module = @import("../messages.zig");
+const screenWidth = @import("../tour.zig").screenWidth;
 const Messages = messages_module.Messages;
 
 pub const MapRendering = enum {
@@ -62,7 +63,7 @@ const fit_world_metres: zui.Rect = .{ .x = -2500, .y = -7700, .width = 7500, .he
 const most_zoom = 1.5;
 const zoom_step = 1.25;
 const double_tap_zoom = 2;
-const default_map_rect: zui.Rect = .{ .width = 820, .height = 560 };
+const default_map_height = 560;
 const default_panel_width = 400;
 const least_pane_width = 240;
 
@@ -409,7 +410,7 @@ pub fn Using(comptime kit: type) type {
             layers: std.EnumArray(Layer, bool) = .init(.{ .traffic = true, .tide = true, .weather = true, .cranes = false, .grid = false }),
             map_style: MapStyle = .chart,
             rendering: MapRendering = .full,
-            split_width: f32 = default_map_rect.width,
+            split_width: f32 = least_pane_width,
             panel_width: f32 = default_panel_width,
             selection: Selection = .{},
             speed: SpeedHistory = .{},
@@ -426,7 +427,8 @@ pub fn Using(comptime kit: type) type {
             weather_readings: u32 = 0,
 
             pub fn declare(self: *HarbourMap, ui: *Ui, shell: *const Shell) void {
-                const map_rect = ui.rectOf(map_id) orelse default_map_rect;
+                const split_width = if (ui.rectOf(split_id)) |container| container.width else screenWidth(ui);
+                const map_rect = ui.rectOf(map_id) orelse zui.Rect{ .width = @max(split_width - self.panel_width, least_pane_width), .height = default_map_height };
                 if (self.camera.zoom == 0) self.camera = .fit(map_rect);
                 const snapshot = shell.port.snapshot;
                 const look: Look = .of(self.rendering);
@@ -440,7 +442,7 @@ pub fn Using(comptime kit: type) type {
                 self.toolbar(ui, shell, light);
                 if (shell.stress.active()) self.stressNotice(ui, shell);
 
-                if (ui.rectOf(split_id)) |container| self.split_width = container.width - self.panel_width;
+                self.split_width = split_width - self.panel_width;
                 const data = kit.zui_widgets_data.of(shell.widgets);
                 const panes = data.splitPane(ui, split_id, &self.split_width, .{ .least_pane_size = least_pane_width, .label = shell.message(.harbour_map_split_label, .{}) });
                 if (panes.resized) if (ui.rectOf(split_id)) |container| {

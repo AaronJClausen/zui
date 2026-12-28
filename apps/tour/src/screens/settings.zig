@@ -4,8 +4,7 @@ const messages_module = @import("../messages.zig");
 const zui_design = @import("zui_design");
 const zui_appearance = @import("zui_appearance");
 const Setting = zui_design.Setting;
-const stage_id = @import("../tour.zig").stage_id;
-const stage_padding = @import("../tour.zig").stage_padding;
+const screenWidth = @import("../tour.zig").screenWidth;
 
 const section_list_width = 220;
 const section_gap = 16;
@@ -159,13 +158,10 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        /// Its rows' width comes from the stage, which every screen shares, so a
-        /// page opened from another screen knows it in its first frame.
         fn controlColumn(ui: *Ui, shell: *const Shell, id: zui.Id) kit.Widgets.ControlColumn {
             const widgets = shell.widgets;
-            const stage = ui.rectOf(stage_id) orelse return widgets.controlColumn(ui, id);
             const group_padding = widgets.style(ui, .group_box_body, .idle).padding.total(.x);
-            const page_width = stage.width - 2 * stage_padding - section_list_width - section_gap;
+            const page_width = screenWidth(ui) - section_list_width - section_gap;
             return widgets.controlColumnWith(ui, id, .{ .width = page_width - shell.scrollStripRoom(ui) - group_padding });
         }
 

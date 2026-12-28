@@ -351,6 +351,106 @@ test "no component's parts designed equal or aligned are drawn a device pixel ap
     try zui_testing.expectEach(io, MisplacementsAtEverySetting.checks, {}, MisplacementsAtEverySetting.expectNone);
 }
 
+const LateMoves = struct {
+    const Catalogued = zui_review.Catalog(zui_review.widget_components, .glance);
+    const Examination = zui_review.Examination(Catalogued, zui_truetype.Text);
+    const Frame = Examination.Ui.Frame;
+
+    const most_printed = 24;
+
+    const by_its_size = "its marks are placed by its size, which only a finished frame has";
+    const by_its_room = "it takes the form its room allows, and only a finished frame has measured the room";
+
+    fn inside(part: zui.Id, because: []const u8) zui_testing.LateMoveException {
+        return .{ .part = .{ .inside = part }, .because = because };
+    }
+
+    const excused = [_]zui_testing.LateMoveException{
+        inside(.of("preview.chart"), by_its_size),
+        inside(.of("preview.node_graph"), by_its_size),
+        inside(.of("preview.toolbar"), by_its_room),
+        inside(zui.Id.of("preview.code").child("columns").child("bar"), zui_testing.scrollbar_exceptions[0].because),
+        inside(.of("preview.log"), "the way back to the latest line shows once a frame has measured how far the end is"),
+        inside(zui.Id.of("preview.command_palette").child("panel"), "it opens with an empty query, which its preview then fills"),
+    };
+
+    var needed: [excused.len]std.atomic.Value(bool) = @splat(.init(false));
+
+    fn isExcused(frame: *const Frame, element: Examination.Ui.Index) bool {
+        for (zui_testing.scrollbar_exceptions) |exception| if (exception.covers(frame, element)) return true;
+        for (excused, &needed) |exception, *was_needed| if (exception.covers(frame, element)) {
+            was_needed.store(true, .monotonic);
+            return true;
+        };
+        return false;
+    }
+
+    /// Every frame is drawn at one instant without motion, so what moves
+    /// waited for a frame rather than for time.
+    fn frameOf(examination: *Examination, index: usize, events: []const zui.Event) *const Frame {
+        examination.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = zui_review.stage_size, .scale = @splat(examination.scale) }, .events = events });
+        Catalogued.openStage(&examination.ui, &examination.tokens, index);
+        Catalogued.declare(&examination.ui, &examination.tokens, index);
+        examination.ui.close();
+        return examination.ui.endFrame();
+    }
+
+    /// Without anything declared, so no state of the last permutation reaches
+    /// the next.
+    fn clear(examination: *Examination) void {
+        for (0..3) |_| {
+            examination.ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = zui_review.stage_size, .scale = @splat(examination.scale) } });
+            examination.ui.release(examination.ui.endFrame());
+        }
+    }
+
+    fn countIn(examination: *Examination, index: usize) !usize {
+        const axes = Catalogued.permutation(index).axes;
+        _ = zui_design.resolve(zui_review.designInFonts(zui_design.default, examination.text.fonts), axes.preferences(zui_design.default.factors, .{}), &examination.tokens);
+        clear(examination);
+        const changes = zui_review.environmentOf(axes);
+        var events: [changes.len]zui.Event = undefined;
+        for (changes, &events) |change, *event| event.* = .{ .environment = change };
+        const first = frameOf(examination, index, &events);
+        defer examination.ui.release(first);
+        const component = Catalogued.componentName(Catalogued.componentOf(index));
+        var moved: usize = 0;
+        for ([_][]const u8{ "second", "third" }) |later_name| {
+            const later = frameOf(examination, index, &.{});
+            defer examination.ui.release(later);
+            const found = try zui_testing.findLateMoves(testing.allocator, first, later);
+            defer testing.allocator.free(found);
+            for (found) |move| {
+                if (isExcused(if (move.kind == .vanished) first else later, move.element)) continue;
+                moved += 1;
+                if (moved <= most_printed) std.debug.print("{s} preview {d}, {any}, at {d}, in the {s} frame: {f}\n", .{ component, Catalogued.permutation(index).preview, axes, examination.scale, later_name, move });
+            }
+        }
+        return moved;
+    }
+
+    fn expectNone(_: void, component: usize) !void {
+        const examination = try testing.allocator.create(Examination);
+        defer testing.allocator.destroy(examination);
+        try examination.init(testing.allocator, io, &.{});
+        defer examination.deinit(testing.allocator);
+        var moved: usize = 0;
+        for ([_]f32{ 1, 1.25 }) |scale| {
+            examination.scale = scale;
+            for (Catalogued.starts[component]..Catalogued.starts[component + 1]) |index| moved += try countIn(examination, index);
+        }
+        try testing.expectEqual(0, moved);
+    }
+};
+
+test "no component's part moves or changes size a frame late, in any permutation at a glance" {
+    try zui_testing.expectEach(io, LateMoves.Catalogued.component_count, {}, LateMoves.expectNone);
+    for (LateMoves.excused, &LateMoves.needed) |exception, *was_needed| {
+        errdefer std.debug.print("nothing of {any} moves late any more\n", .{exception.part});
+        try testing.expect(was_needed.load(.monotonic));
+    }
+}
+
 const Misaligned = struct {
     const kinds = [_]zui_testing.MisplacementKind{ .ink, .baseline, .label_edge, .inset, .row_middle };
 

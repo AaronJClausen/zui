@@ -3,6 +3,7 @@ const zui = @import("zui");
 const zui_async = @import("zui_async");
 const zui_widgets = @import("zui_widgets");
 const hueColor = @import("../shared.zig").hueColor;
+const screenWidth = @import("../tour.zig").screenWidth;
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
 const Clock = @import("dashboard.zig").Clock;
@@ -285,6 +286,7 @@ const caption_height = 22;
 const tile_gap = 8;
 const tile_pitch = thumbnail_height + caption_height + tile_gap;
 const side_width = 300;
+const pane_gap = 12;
 const grid_panel_padding = 4;
 const picture_height = 190;
 const loupe_size: [2]f32 = .{ 480, 360 };
@@ -336,7 +338,7 @@ pub fn Using(comptime kit: type) type {
                 var on_screen: std.EnumArray(std.meta.Tag(PhotoLoads.Status), u32) = .initFill(0);
                 var dragged: ?Capture = null;
                 {
-                    ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = 12 } });
+                    ui.open(.{ .layout = .{ .sizing = .grow_both, .child_gap = pane_gap } });
                     defer ui.close();
                     page.grid(ui, shell, photos, &on_screen, &dragged);
                     page.sidePanel(ui, shell, photos);
@@ -531,7 +533,7 @@ pub fn Using(comptime kit: type) type {
             fn grid(page: *Inspections, ui: *Ui, shell: *const Shell, photos: anytype, on_screen: anytype, dragged: *?Capture) void {
                 const colors = shell.colors;
                 const list = page.captures();
-                const viewport = ui.rectOf(grid_id) orelse zui.Rect{ .width = 840, .height = 600 };
+                const viewport = ui.rectOf(grid_id) orelse zui.Rect{ .width = screenWidth(ui) - side_width - pane_gap - grid_panel_padding, .height = 600 };
                 const tiles_width = viewport.width - tile_gap - shell.scrollStripRoom(ui);
                 page.columns = @max(1, @as(u32, @intFromFloat(@max(0, tiles_width) / (thumbnail_width + tile_gap))));
                 const columns = page.columns;
