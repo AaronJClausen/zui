@@ -647,7 +647,13 @@ test "a timeline draws its playhead and handle in the accent, its ranges, its ma
     const range = widgets.skin.zuiStyle(.timeline_range, .idle, &.{});
     try testing.expectEqual(range.background.?, rectangleColorAt(frame, .{ .x = track.x + track.width / 3, .y = track.y, .width = track.width / 6, .height = track.height }).?);
     try testing.expect(paintedAt(frame, .{ track.x + track.width * 0.75, track.y + track.height / 2 }, skinColor(.timeline_marker)));
-    for ([_][]const u8{ "0:00", "0:30", "1:00", "2:00" }) |time| try testing.expect(textCommand(frame, time) != null);
+    for ([_][]const u8{ "0:30", "1:00", "1:30" }, [_]f32{ 0.25, 0.5, 0.75 }) |time, share| {
+        const bounds = textCommand(frame, time).?.bounds;
+        try testing.expectApproxEqAbs(track.x + track.width * share, bounds.x + bounds.width / 2, 1);
+    }
+    try testing.expectApproxEqAbs(track.x, textCommand(frame, "0:00").?.bounds.x, 1);
+    const last = textCommand(frame, "2:00").?.bounds;
+    try testing.expectApproxEqAbs(track.x + track.width, last.x + last.width, 1);
 }
 
 const graph_id: zui.Id = .of("shader");

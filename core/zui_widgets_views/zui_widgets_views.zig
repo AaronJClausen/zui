@@ -769,16 +769,20 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(height) } },
             });
             const range = self.widgets.style(ui, .timeline_range, .idle);
-            for (options.ranges) |span| {
+            for (options.ranges, 0..) |span, range_index| {
                 const start = shareOf(@min(span.start, span.end), duration);
                 const end = shareOf(@max(span.start, span.end), duration);
-                openUpTo(ui, end, height);
-                ui.box(.{ .layout = .{ .sizing = .{ .width = .percent(if (end > 0) start / end else 0) } } });
+                const before_id = id.indexedChild("before_range", range_index);
                 ui.box(.{
-                    .decoration = .{ .background = range.background, .border = range.border, .corner_radius = range.corner_radius, .corner_shape = range.corner_shape },
-                    .layout = .{ .sizing = .grow_both },
+                    .id = before_id,
+                    .floating = floatingAt(.{ 0, 0 }, 0),
+                    .layout = .{ .sizing = .{ .width = .percent(start), .height = .fixed(height) } },
                 });
-                ui.close();
+                ui.box(.{
+                    .floating = .{ .attach_to = .{ .element = before_id }, .attach_point = .top_right, .z = 0, .capture = false, .clip = .target },
+                    .decoration = .{ .background = range.background, .border = range.border, .corner_radius = range.corner_radius, .corner_shape = range.corner_shape },
+                    .layout = .{ .sizing = .{ .width = .percent(end - start), .height = .fixed(height) } },
+                });
             }
             const marker = self.widgets.style(ui, .timeline_marker, .idle);
             for (options.markers) |at| {
@@ -859,16 +863,18 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 var time_buffer: [number_capacity]u8 = undefined;
                 const time = timeText(&time_buffer, at, major);
                 const half = ui.measureText(time, label_text)[0] / 2;
-                ui.open(.{
-                    .floating = floatingAt(.{ 0, tick.size[1] }, 0),
-                    .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(label_height) } },
-                });
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .{ .rule = .grow_from_min, .amount = share, .min = half } } } });
-                ui.open(.{ .floating = .{ .anchor = .top_center, .attach_point = .top_right, .z = 0, .capture = false, .clip = .target } });
+                const passes_the_start = share * width < half;
+                const passes_the_end = !passes_the_start and (1 - share) * width < half;
+                openUpTo(ui, if (passes_the_start) 0 else if (passes_the_end) 1 else share, tick.size[1]);
+                ui.open(.{ .floating = .{
+                    .anchor = if (passes_the_start) .top_left else if (passes_the_end) .top_right else .top_center,
+                    .attach_point = .bottom_right,
+                    .z = 0,
+                    .capture = false,
+                    .clip = .target,
+                } });
                 ui.text(time, label_text);
                 ui.close();
-                ui.close();
-                ui.box(.{ .layout = .{ .sizing = .{ .width = .{ .rule = .grow_from_min, .amount = 1 - share, .min = half } } } });
                 ui.close();
             }
             ui.close();
