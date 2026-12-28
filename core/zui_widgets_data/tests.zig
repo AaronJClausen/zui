@@ -560,6 +560,103 @@ test "a numeric cell sits at its column's trailing edge, and the columns line up
     try testing.expectEqual(tokens.text_styles.get(.numeric).font, textCommand(frame, "40").?.payload.text.style.font);
 }
 
+const Cargo = struct {
+    contents: []const u8,
+    status: []const u8,
+    crates: []const u8,
+
+    fn contentsText(cargo: *const Cargo, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
+        return cargo.contents;
+    }
+
+    fn statusText(cargo: *const Cargo, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
+        return cargo.status;
+    }
+
+    fn cratesText(cargo: *const Cargo, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
+        return cargo.crates;
+    }
+};
+
+const cargo_columns = [_]zui_widgets_data.Column(Cargo){
+    .{ .title = "Contents of the hold", .text = Cargo.contentsText },
+    .{ .title = "Status at customs", .text = Cargo.statusText, .least_width = 8 },
+    .{ .title = "Crates aboard", .text = Cargo.cratesText, .numeric = true },
+    .{ .title = "Crates ashore", .text = Cargo.cratesText, .width = 72, .numeric = true },
+};
+
+const cargoes = [_]Cargo{
+    .{ .contents = "Tea", .status = "Cleared", .crates = "12" },
+    .{ .contents = "Donaudampfschifffahrtsgesellschaftskapitaensmuetze", .status = "On hold", .crates = "4" },
+    .{ .contents = "Rice", .status = "Awaiting-inspection-by-the-harbor-master", .crates = "7" },
+    .{ .contents = "Salt", .status = "Cleared", .crates = "123456789012345678901234567890" },
+};
+
+const CargoHold = struct {
+    width: f32,
+    sort: zui_widgets_data.Sort = .{},
+
+    fn declare(hold: *CargoHold, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(hold.width), .height = .fixed(300) } } });
+        _ = data.table(ui, table_id, Cargo, &cargoes, .{ .columns = &cargo_columns, .sort = &hold.sort });
+        ui.close();
+    }
+};
+
+test "every cell starts and ends where its column's title does, however long a word it or the title holds, and the sort arrow stays in its title" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    for (std.enums.values(zui.ReadingDirection)) |direction| for ([_]f32{ 1, 1.5, 2 }) |text_scale| {
+        _ = try driver.frame({}, struct {
+            fn nothing(_: void, _: *Ui) void {}
+        }.nothing, &.{ .{ .environment = .{ .direction = direction } }, .{ .environment = .{ .text_scale = text_scale } } });
+        for (zui_testing.reference_scales) |scale| for ([_]f32{ 200, 333, 420, 601, 900 }) |width| for (0..cargo_columns.len) |sorted_column| {
+            driver.scale = @splat(scale);
+            var hold: CargoHold = .{ .width = width, .sort = .{ .column = sorted_column } };
+            for (0..2) |_| _ = try driver.frame(&hold, CargoHold.declare, &.{});
+            const frame = try driver.frame(&hold, CargoHold.declare, &.{});
+            errdefer std.debug.print("{t}, text at {d}, {d} wide at {d}, sorted by column {d}\n", .{ direction, text_scale, width, scale, sorted_column });
+            try testing.expectEqual(null, try zui_testing.frame_queries.cellOffColumn(frame, table_id));
+
+            const title = frame.lookup(table_id.indexedChild("column", sorted_column).hash).?;
+            const title_rect = frame.inspect(title).rect;
+            var parts = frame.children(title);
+            while (parts.next()) |part| {
+                const placed = frame.inspect(part).rect;
+                try testing.expect(placed.x >= title_rect.x - 0.01 and placed.x + placed.width <= title_rect.x + title_rect.width + 0.01);
+            }
+        };
+    };
+}
+
+test "a cell's text too long for its column ends in an ellipsis, and a number's stays at the trailing edge" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var hold: CargoHold = .{ .width = 480 };
+    for (0..2) |_| _ = try fixture.driver.frame(&hold, CargoHold.declare, &.{});
+    const frame = try fixture.driver.frame(&hold, CargoHold.declare, &.{});
+    var cut_words: usize = 0;
+    var cut_numbers: usize = 0;
+    for (frame.commands()) |command| {
+        if (command.payload != .text) continue;
+        const content = command.payload.text.content;
+        if (!std.mem.endsWith(u8, content, "…")) continue;
+        if (!std.mem.startsWith(u8, content, "123")) {
+            cut_words += 1;
+            continue;
+        }
+        const title = frame.rectOf(table_id.indexedChild("column", 2 + cut_numbers)).?;
+        try testing.expectApproxEqAbs(title.x + title.width, command.bounds.x + command.bounds.width, 1);
+        cut_numbers += 1;
+    }
+    try testing.expectEqual(2, cut_numbers);
+    try testing.expect(cut_words >= 2);
+    try testing.expect(frame.diagnostics.ok());
+}
+
 test "dragging a column's handle resizes it, kept to its least width, and so do the arrows" {
     var fixture: Fixture = .{};
     try fixture.init();

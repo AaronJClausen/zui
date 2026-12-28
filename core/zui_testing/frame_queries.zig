@@ -40,6 +40,43 @@ pub fn rowOutOfOrder(frame: anytype) ?@TypeOf(frame.elementCount()) {
     return null;
 }
 
+/// A table's cell that does not start and end where its column's title does.
+pub const CellOffColumn = struct {
+    /// Among the rows the frame declares, of which the first may be out of view.
+    declared_row: usize,
+    column: usize,
+    title: zui.Rect,
+    cell: zui.Rect,
+};
+
+/// The first cell of a `zui_widgets_data` table whose left or right edge is
+/// not its column title's, or null; `error.NoRows` when `frame` declares no
+/// row of `table`.
+///
+/// ```zig
+/// try std.testing.expectEqual(null, try zui_testing.frame_queries.cellOffColumn(frame, .of("files")));
+/// ```
+pub fn cellOffColumn(frame: anytype, table: zui.Id) error{NoRows}!?CellOffColumn {
+    const tolerance = 0.01;
+    const header = frame.lookup(table.child("header").hash) orelse return error.NoRows;
+    const rows = frame.lookup(table.child("rows").hash) orelse return error.NoRows;
+    var row_count: usize = 0;
+    var rows_and_spacers = frame.children(rows);
+    while (rows_and_spacers.next()) |row| {
+        var cells = frame.children(row);
+        var titles = frame.children(header);
+        var column: usize = 0;
+        while (cells.next()) |cell_index| : (column += 1) {
+            const title = frame.inspect(titles.next() orelse break).rect;
+            const cell = frame.inspect(cell_index).rect;
+            const is_off = @abs(cell.x - title.x) > tolerance or @abs(cell.x + cell.width - title.x - title.width) > tolerance;
+            if (is_off) return .{ .declared_row = row_count, .column = column, .title = title, .cell = cell };
+        }
+        if (column > 0) row_count += 1;
+    }
+    return if (row_count == 0) error.NoRows else null;
+}
+
 /// A child whose rectangle reaches past the rounded outline of the element
 /// it is placed in.
 pub fn CornerCrossing(comptime Index: type) type {

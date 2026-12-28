@@ -24,11 +24,43 @@ within its `counts`.
 
 **Done when.**
 
-- [ ] the test finds every cell's edges at its header's
-- [ ] `counts` within 2%
+- [x] the test finds every cell's edges at its header's
+- [x] `counts` within 2%
 
 **Waits for** nothing.
 
 **Spec.** §8.1, §19.2.1.
 
-**Status.** Not started.
+**Status.** Built.
+
+- **What was built.** A table's cells and titles are `.ellipsis` texts,
+  whose least width is the ellipsis's, so a long word no longer widens
+  its cell. Rows take their padding and gap from the look the header
+  takes them from. A number, and a numeric column's title, is aligned to
+  the end of what its cut leaves. No column, resized or not, is narrower
+  than an ellipsis and the sort arrow (`leastWidthShown`), worked out
+  once a table, or a narrower column would still be wider in the row
+  that holds them.
+- **Why not a track.** `ui.shareWidth` widens only `fit` widths, and
+  would let one long word widen its column in every row. With equal
+  declared widths the rows agree without sharing anything, and the
+  layout is unchanged.
+- **What changed to the eye.** A text too long for its column was
+  clipped in mid-letter, and now ends in an ellipsis; a title too long
+  ran past its column, and now is cut before its arrow.
+- **What the tests cover.** `apps/tour/src/table_columns_tests.zig`: the
+  Manifests and Vessels tables, the tour's only ones, in windows 1440,
+  1100 and 900 wide, at every spacing and text size, text scales 1, 1.5
+  and 2, both directions and scales 1, 1.25, 1.5 and 2, and in a
+  terminal's cells. `core/zui_widgets_data/tests.zig`: a table with an
+  unbroken word of 50 letters, long titles and a column of least width
+  8, at five widths, sorted by each column. All failed before the change
+  but the terminal's, written after it. Both use
+  `zui_testing.frame_queries.cellOffColumn`.
+- **What was measured.** No scene of `core/bench/scenes.zig` declares a
+  table, so `counts` is unchanged. Under Callgrind, in ReleaseFast, 100
+  warm frames of a table of 100,000 rows in 600 by 400 units, none of
+  its texts cut, take 9,367,029 instructions, from 9,292,329 (+0.80%).
+  In a table where many cells are too long the cuts themselves are new
+  work: 11,026,713, from 9,898,913 (+11.4%), for 200 rows in 700 by 400.
+- **What remains.** Nothing.

@@ -9169,9 +9169,15 @@ the rows. The handle at each column's trailing edge resizes it, dragged
 or with the arrows while focused, down to the column's least width; a
 column's own widths grow with the text scale, and columns wider together
 than the table scroll sideways under their header rather than squeeze.
-The table reports the `list_box` role, each row an `option`, each
-sortable title a `button` selected while the rows are sorted by it, and
-each handle a `slider`.
+Every cell of a column starts and ends where its title does, to the
+device pixel, whatever either holds: a column's width comes from what it
+declares and the table's room, never from its text, and a text longer
+than its column ends in an ellipsis, a number still at the trailing
+edge. A sorted column cuts its title, never the arrow after it, so no
+column is narrower than an ellipsis and that arrow. The table reports
+the `list_box` role, each row an `option`, each sortable title a
+`button` selected while the rows are sorted by it, and each handle a
+`slider`.
 
 A tree's nodes are the application's, reached through its `label`,
 `children` and `key`. Up and Down move the selection through the rows

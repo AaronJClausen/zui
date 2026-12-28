@@ -127,6 +127,17 @@ pub const Sort = struct {
 
 pub const cell_text_capacity = 128;
 
+const ellipsis = "…";
+
+/// `text_style` on one line, ending in an ellipsis where it has no room, and
+/// what is left of it at the end of a `numeric` column.
+fn cutToFit(text_style: anytype, numeric: bool) @TypeOf(text_style) {
+    var cut_text = text_style;
+    cut_text.wrap = .ellipsis;
+    cut_text.alignment = if (numeric) .end else .start;
+    return cut_text;
+}
+
 /// One column of a table of `Row`s.
 ///
 /// ```zig
@@ -141,11 +152,12 @@ pub fn Column(comptime Row: type) type {
         /// The cell's text, from the row or written into `buffer`.
         text: *const fn (row: *const Row, buffer: *[cell_text_capacity]u8) []const u8,
         /// Null shares the width left over with the other columns without one.
+        /// Text longer than its column ends in an ellipsis.
         width: ?f32 = null,
         /// In numerals, at the column's trailing edge.
         numeric: bool = false,
         sortable: bool = true,
-        /// The narrowest a resize makes it.
+        /// The narrowest a resize or a small window makes it.
         least_width: f32 = 48,
     };
 }
@@ -220,6 +232,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const rows_id = id.child("rows");
             const row_look = self.widgets.style(ui, .table_row, .idle);
             const numeric = self.widgets.style(ui, .table_cell_numeric, .idle).text;
+            const least_width = self.leastWidthShown(ui, row_look.text, numeric, options.sort != null);
             const line_height = @max(zui_widgets.heightOnBaseline(ui, row_look.text, row_look.text), zui_widgets.heightOnBaseline(ui, numeric, row_look.text));
             const row_height = wholeSteps(ui, @max(row_look.size[1], line_height, 1), .y);
             const view_height = if (ui.rectOf(body_id)) |rect| rect.height else ui.viewport()[1];
@@ -232,7 +245,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
 
             ui.open(.{ .id = id, .scroll = .{ .horizontal = true, .vertical = false }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = options.width, .height = options.height } } });
             ui.open(.{ .id = columns_id, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both } });
-            self.tableHeader(ui, id, Row, options, state, &result);
+            self.tableHeader(ui, id, Row, options, state, row_look, least_width, &result);
             ui.open(.{
                 .id = body_id,
                 .focusable = count != 0,
@@ -247,7 +260,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const keyboard_on_rows = ui.focused(body_id) and ui.focusVisible();
             for (visible.first..visible.last) |index| {
                 const row = RowSource(Row).at(rows, index);
-                self.tableRow(ui, id, Row, rows, &row, index, options, state, keyboard_on_rows, row_height, &result);
+                self.tableRow(ui, id, Row, rows, &row, index, options, state, keyboard_on_rows, row_height, row_look, least_width, &result);
             }
             visible.spaceAfter(ui);
             ui.close();
@@ -309,9 +322,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             if (top + row_height > offset + view_height) ui.setScrollOffset(body_id, .{ 0, top + row_height - view_height });
         }
 
-        fn tableHeader(self: Self, ui: *Ui, id: zui.Id, comptime Row: type, options: TableOptions(Row), state: *TableState, result: *TableResult) void {
+        fn tableHeader(self: Self, ui: *Ui, id: zui.Id, comptime Row: type, options: TableOptions(Row), state: *TableState, row_look: SkinStyle, least_width: f32, result: *TableResult) void {
             const header = self.widgets.style(ui, .table_header, .idle);
-            const row_look = self.widgets.style(ui, .table_row, .idle);
             ui.open(.{
                 .id = id.child("header"),
                 .decoration = .{ .background = header.background, .border = header.border },
@@ -338,30 +350,30 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .semantics = .{ .role = if (sortable) .button else .label, .label = label, .state = .{ .selected = sorted } },
                     .decoration = decorationOf(Ui, look, sortable and focusShown(ui, cell_id)),
                     .layout = .{
-                        .sizing = .{ .width = columnSizing(ui, Row, options, column_index), .height = .grow },
+                        .sizing = .{ .width = columnSizing(ui, Row, options, column_index, least_width), .height = .grow },
                         .child_gap = look.gap,
                         .child_alignment = .{ .x = if (column.numeric) .end else .start, .y = .center },
                     },
                 });
-                centeredText(ui, column.title, singleLine(look.text), .vertical);
+                centeredText(ui, column.title, cutToFit(look.text, column.numeric), .vertical);
                 if (sorted) self.widgets.icon(ui, if (descending) .arrow_down else .arrow_up, self.widgets.style(ui, if (descending) .table_sort_descending else .table_sort_ascending, .idle));
-                if (options.widths) |widths| self.resizeHandle(ui, id, column, column_index, widths, state, row_look.gap, result);
+                if (options.widths) |widths| self.resizeHandle(ui, id, column, column_index, widths, state, row_look.gap, @max(column.least_width, least_width), result);
                 ui.close();
             }
             ui.close();
         }
 
-        fn resizeHandle(self: Self, ui: *Ui, id: zui.Id, column: anytype, column_index: usize, widths: []f32, state: *TableState, gap: f32, result: *TableResult) void {
+        fn resizeHandle(self: Self, ui: *Ui, id: zui.Id, column: anytype, column_index: usize, widths: []f32, state: *TableState, gap: f32, least_width: f32, result: *TableResult) void {
             if (column_index >= widths.len) return;
             const handle_id = id.indexedChild("resize", column_index);
             const declared = widths[column_index];
-            const drawn = if (ui.rectOf(id.indexedChild("column", column_index))) |rect| rect.width else column.width orelse column.least_width;
+            const drawn = if (ui.rectOf(id.indexedChild("column", column_index))) |rect| rect.width else column.width orelse least_width;
             const current = if (declared > 0) declared else drawn;
             const toward_end: f32 = if (ui.mirrored()) -1 else 1;
             if (ui.pressed(handle_id)) {
                 if (ui.primaryPointer()) |pointer| {
                     if (state.resized_column_plus_one != column_index + 1) state.* = .{ .keyboard_row_plus_one = state.keyboard_row_plus_one, .range_anchor_plus_one = state.range_anchor_plus_one, .resized_column_plus_one = column_index + 1, .width_at_grab = current, .pointer_at_grab = pointer.position[0] };
-                    const resized = @max(column.least_width, state.width_at_grab + toward_end * (pointer.position[0] - state.pointer_at_grab));
+                    const resized = @max(least_width, state.width_at_grab + toward_end * (pointer.position[0] - state.pointer_at_grab));
                     if (resized != declared) {
                         widths[column_index] = resized;
                         result.resized = true;
@@ -369,7 +381,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 }
             } else if (state.resized_column_plus_one == column_index + 1) state.resized_column_plus_one = 0;
             if (ui.adjusted(handle_id)) |steps| {
-                widths[column_index] = @max(column.least_width, current + toward_end * @as(f32, @floatFromInt(steps)) * keyboard_step);
+                widths[column_index] = @max(least_width, current + toward_end * @as(f32, @floatFromInt(steps)) * keyboard_step);
                 result.resized = true;
             }
 
@@ -382,7 +394,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .semantics = .{
                     .role = .slider,
                     .label = std.fmt.bufPrint(&label_buffer, "Width of {s}", .{column.title}) catch column.title,
-                    .value = .{ .range = .{ .value = current, .min = column.least_width, .max = std.math.floatMax(f32), .step = keyboard_step } },
+                    .value = .{ .range = .{ .value = current, .min = least_width, .max = std.math.floatMax(f32), .step = keyboard_step } },
                 },
                 .floating = .{ .attach_to = .parent, .anchor = .center, .attach_point = .center_right, .offset = .{ gap / 2, 0 }, .z = 1 },
                 .decoration = .{ .border = if (focusShown(ui, handle_id)) look.focus_ring else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
@@ -392,7 +404,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             ui.close();
         }
 
-        fn tableRow(self: Self, ui: *Ui, id: zui.Id, comptime Row: type, rows: anytype, row: *const Row, index: usize, options: TableOptions(Row), state: *TableState, keyboard_on_rows: bool, row_height: f32, result: *TableResult) void {
+        fn tableRow(self: Self, ui: *Ui, id: zui.Id, comptime Row: type, rows: anytype, row: *const Row, index: usize, options: TableOptions(Row), state: *TableState, keyboard_on_rows: bool, row_height: f32, row_look: SkinStyle, least_width: f32, result: *TableResult) void {
             const row_id = id.indexedChild("row", index);
             const key = keyOf(Row, options, row, index);
             if (ui.click(row_id)) |click| if (click.button == .primary) {
@@ -422,28 +434,43 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .interactive = true,
                 .semantics = .{ .role = .option, .label = if (options.columns.len != 0) options.columns[0].text(row, &label_buffer) else "", .state = .{ .selected = selected } },
                 .decoration = decorationOf(Ui, look, keyboard_on_rows and state.keyboard_row_plus_one == index + 1),
-                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_gap = look.gap, .child_alignment = .{ .y = .center } },
+                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .{ .left = row_look.padding.left, .right = row_look.padding.right }, .child_gap = row_look.gap, .child_alignment = .{ .y = .center } },
             });
             for (options.columns, 0..) |column, column_index| {
                 var buffer: [cell_text_capacity]u8 = undefined;
                 ui.open(.{
                     .clip = .horizontal,
-                    .layout = .{ .sizing = .{ .width = columnSizing(ui, Row, options, column_index), .height = .grow }, .child_alignment = .{ .x = if (column.numeric) .end else .start, .y = .center } },
+                    .layout = .{ .sizing = .{ .width = columnSizing(ui, Row, options, column_index, least_width), .height = .grow }, .child_alignment = .{ .x = if (column.numeric) .end else .start, .y = .center } },
                 });
                 const content = column.text(row, &buffer);
-                if (column.numeric) textOnBaseline(ui, content, singleLine(numeric), look.text) else centeredText(ui, content, singleLine(look.text), .vertical);
+                if (column.numeric) textOnBaseline(ui, content, cutToFit(numeric, true), look.text) else centeredText(ui, content, cutToFit(look.text, false), .vertical);
                 ui.close();
             }
             ui.close();
         }
 
+        /// The narrowest any column is: a cell or a title is never narrower than
+        /// an ellipsis, with the sort arrow after a title's, so a narrower
+        /// column would be wider in one row than in another.
+        fn leastWidthShown(self: Self, ui: *Ui, cell_text: Ui.TextStyle, numeric: Ui.TextStyle, sorts: bool) f32 {
+            const title = self.widgets.style(ui, .table_header_cell, .idle);
+            const cell_width = @max(ui.measureText(ellipsis, cell_text)[0], ui.measureText(ellipsis, numeric)[0]);
+            var title_width = ui.measureText(ellipsis, title.text)[0];
+            if (sorts) {
+                const arrow = self.widgets.style(ui, .table_sort_ascending, .idle);
+                title_width += title.gap + @max(arrow.size[0], ui.measureText(arrow.glyph, arrow.text)[0]);
+            }
+            const room_for_rounding = 2 / ui.pixelsPerUnit()[0];
+            return @max(cell_width, title_width) + room_for_rounding;
+        }
+
         /// A column's own width grows with the text scale; a resized one does not.
-        fn columnSizing(ui: *const Ui, comptime Row: type, options: TableOptions(Row), column_index: usize) zui.Sizing {
+        fn columnSizing(ui: *const Ui, comptime Row: type, options: TableOptions(Row), column_index: usize, least_width: f32) zui.Sizing {
             const column = options.columns[column_index];
-            if (options.widths) |widths| if (column_index < widths.len and widths[column_index] > 0) return .fixed(widths[column_index]);
+            if (options.widths) |widths| if (column_index < widths.len and widths[column_index] > 0) return .fixed(@max(widths[column_index], least_width));
             const text_scale = ui.environment().text_scale;
-            if (column.width) |width| return .fixed(width * text_scale);
-            return .{ .rule = .grow_from_min, .amount = 1, .min = column.least_width * text_scale };
+            if (column.width) |width| return .fixed(@max(width * text_scale, least_width));
+            return .{ .rule = .grow_from_min, .amount = 1, .min = @max(column.least_width * text_scale, least_width) };
         }
 
         /// `from` and `to` in either order.
