@@ -86,6 +86,22 @@ pub const Choices = struct {
     reduced_motion: ?zui.ReducedMotion = null,
     pointer: ?design.Pointer = null,
     color_adjustment: ColorAdjustment = .off,
+    kept: KeptValues = .{},
+};
+
+/// What the user had set in each need that now follows the system, for a
+/// "System" checkbox to give back; null where they had set nothing.
+/// `choose` fills and empties it, and no resolve reads it.
+///
+/// ```zig
+/// zui_design.choose(&app.choices, app.design.factors, .text_scale, 1.3);
+/// zui_design.choose(&app.choices, app.design.factors, .text_scale, null); // the system's, 1.3 kept
+/// zui_design.choose(&app.choices, app.design.factors, .text_scale, app.choices.kept.text_scale); // 1.3 again
+/// ```
+pub const KeptValues = struct {
+    contrast: ?f32 = null,
+    transparency: ?f32 = null,
+    text_scale: ?f32 = null,
 };
 
 /// Everything a resolve reads besides the design; the tokens need resolving
@@ -129,7 +145,7 @@ pub const Preferences = struct {
     /// ```
     pub fn from(environment: *const zui.Environment, choices: Choices) Preferences {
         var preferences: Preferences = .{ .factors = choices.factors };
-        inline for (comptime needFieldNames()) |name| {
+        inline for (comptime settings_file.needNames()) |name| {
             const chosen = @field(choices, name);
             @field(preferences, name) = if (@typeInfo(@TypeOf(chosen)) != .optional)
                 chosen
@@ -143,17 +159,6 @@ pub const Preferences = struct {
         preferences.system_accent = (comptime settings.accent.follows_system.?)(environment);
         if (preferences.page) |page| preferences.theme = themeOfPage(page);
         return preferences;
-    }
-
-    fn needFieldNames() []const []const u8 {
-        comptime {
-            settings_file.checkDescribed(@TypeOf(settings));
-            var names: []const []const u8 = &.{};
-            for (std.meta.fieldNames(Choices)) |name| {
-                if (!std.mem.eql(u8, name, "factors")) names = names ++ .{name};
-            }
-            return names;
-        }
     }
 };
 
@@ -184,7 +189,8 @@ pub const descriptionOf = settings_file.descriptionOf;
 /// `Choices`, where null follows the system again, or `Density`.
 pub const ChoiceOf = settings_file.ChoiceOf;
 /// Writes one setting into `choices`, first copying the design's presets
-/// where the user chose no factors; a theme also writes `page` null, and a
+/// where the user chose no factors; a theme also writes `page` null, null
+/// moves a value `KeptValues` has a field for into `Choices.kept`, and a
 /// design is chosen by resolving it with `Choices.factors` null instead.
 ///
 /// ```zig

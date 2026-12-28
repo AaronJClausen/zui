@@ -1087,6 +1087,7 @@ test "Color adjustments and the contrast dial are changed by keyboard, in pixels
         try testing.expect(try driven.tabReaches(contrast.child("system"), 60));
         try driven.press(&.{.space});
         try testing.expectEqual(@as(?f32, null), app.appearance.choices.contrast);
+        try testing.expectEqual(@as(?f32, turned_up), app.appearance.choices.kept.contrast);
 
         try testing.expect(try driven.tabReaches(tour.settings_accessibility_id.child("color_adjustment"), 60));
         inline for (.{ .red_green_protan, .red_green_deutan, .blue_yellow, .monochrome }, .{ "Red–green (protan)", "Red–green (deutan)", "Blue–yellow (tritan)", "Monochrome" }) |expected, label| {

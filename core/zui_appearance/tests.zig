@@ -258,25 +258,147 @@ test "the motion style, the duration target and reduced motion are each drawn as
     inline for (.{ .motion_style, .motion_target, .reduced_motion }) |setting| _ = try nodeOf(frame, settingId(setting));
 }
 
-test "a range that follows the system shows its value, and moving it fixes one" {
+const system_text_scale_id = settingId(.text_scale).child("system");
+
+fn labelOf(frame: anytype, element_id: zui.Id) ![]const u8 {
+    return (try nodeOf(frame, element_id)).label;
+}
+
+test "ticking System disables a slider where it stands and reports the system's value, and unticking gives the user's back" {
     const Scaled = App(.alone, &.{.text_scale});
+    const slider = settingId(.text_scale);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Scaled = .{};
+    app.state.write(.text_scale, 1.3);
+    _ = try driver.frame(&app, Scaled.declare, &.{});
+    var frame = try driver.frame(&app, Scaled.declare, &.{});
+    try testing.expect(hasText(frame, "130%"));
+    try testing.expectEqualStrings("Text scale", try labelOf(frame, slider));
+
+    _ = try driver.click(&app, Scaled.declare, system_text_scale_id);
+    frame = try driver.frame(&app, Scaled.declare, &.{});
+    try testing.expectEqual(1, app.state.preferences.?.text_scale);
+    const following = try nodeOf(frame, slider);
+    try testing.expect(following.state.disabled);
+    try testing.expectApproxEqAbs(1.3, following.value.range.value, 0.0001);
+    try testing.expectEqualStrings("Text scale, System (100%)", following.label);
+    try testing.expect(hasText(frame, "100%"));
+    try testing.expect(!hasText(frame, "130%"));
+
+    _ = try driver.click(&app, Scaled.declare, system_text_scale_id);
+    frame = try driver.frame(&app, Scaled.declare, &.{});
+    try testing.expectEqual(@as(?f32, 1.3), app.state.choices.text_scale);
+    try testing.expectEqual(1.3, app.state.preferences.?.text_scale);
+    try testing.expect(!(try nodeOf(frame, slider)).state.disabled);
+    try testing.expect(hasText(frame, "130%"));
+}
+
+test "keys, drags and accessibility actions on a slider that System overrides change nothing" {
+    const Scaled = App(.alone, &.{.text_scale});
+    const slider = settingId(.text_scale);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Scaled = .{};
+    app.state.write(.text_scale, 1.3);
+    app.state.write(.text_scale, null);
+    _ = try driver.frame(&app, Scaled.declare, &.{});
+    _ = try driver.frame(&app, Scaled.declare, &.{});
+    const before = app.state.choices;
+    _ = try driver.focus(&app, Scaled.declare, slider);
+    _ = try driver.pressKeys(&app, Scaled.declare, &.{ .right, .left, .page_up, .home, .end });
+    _ = try driver.drag(&app, Scaled.declare, slider, .{ 0.5, 0.5 }, .{ 0.9, 0.5 });
+    _ = try driver.click(&app, Scaled.declare, slider);
+    const frame = try driver.frame(&app, Scaled.declare, &.{});
+    try testing.expectEqual(before, app.state.choices);
+    try testing.expectEqual(0, app.changes);
+    try testing.expectEqual(0, (try nodeOf(frame, slider)).actions.count());
+}
+
+test "a user who never set a value sees the slider at the system's, and unticking System keeps it" {
+    const Scaled = App(.alone, &.{.text_scale});
+    const slider = settingId(.text_scale);
     var fixture: Fixture = .{};
     try fixture.init();
     defer fixture.deinit();
     const driver = &fixture.driver;
     var app: Scaled = .{};
     _ = try driver.frame(&app, Scaled.declare, &.{.{ .environment = .{ .text_scale = 1.5 } }});
-    var frame = try driver.frame(&app, Scaled.declare, &.{});
-    try testing.expectEqualStrings("System (150%)", (try nodeOf(frame, settingId(.text_scale).child("system"))).label);
+    const frame = try driver.frame(&app, Scaled.declare, &.{});
+    try testing.expectEqualStrings("System (150%)", try labelOf(frame, system_text_scale_id));
+    try testing.expectEqual(1.5, (try nodeOf(frame, slider)).value.range.value);
+    try testing.expect((try nodeOf(frame, slider)).state.disabled);
     try testing.expect(hasText(frame, "150%"));
-    _ = try driver.focus(&app, Scaled.declare, settingId(.text_scale));
+
+    _ = try driver.click(&app, Scaled.declare, system_text_scale_id);
+    _ = try driver.frame(&app, Scaled.declare, &.{.{ .environment = .{ .text_scale = 1 } }});
+    try testing.expectEqual(@as(?f32, 1.5), app.state.choices.text_scale);
+    _ = try driver.focus(&app, Scaled.declare, slider);
     _ = try driver.pressKeys(&app, Scaled.declare, &.{.right});
-    try testing.expectApproxEqAbs(@as(f32, 1.55), app.state.choices.text_scale.?, 0.001);
-    frame = try driver.frame(&app, Scaled.declare, &.{});
-    try testing.expect((try nodeOf(frame, settingId(.text_scale).child("system"))).state.checked != .checked);
+    try testing.expectApproxEqAbs(1.55, app.state.choices.text_scale.?, 0.001);
 }
 
-test "contrast is a dial at the system's end until the user turns it, and follows the system again when set back" {
+test "a value kept while following the system survives being saved and read back" {
+    const Scaled = App(.alone, &.{.text_scale});
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var saved: AppearanceState = .{ .designs = &offered_designs };
+    saved.write(.text_scale, 1.3);
+    saved.write(.text_scale, null);
+    var bytes: [2048]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&bytes);
+    try std.zon.stringify.serialize(saved.choices, .{}, &writer);
+    try writer.writeByte(0);
+    const source = writer.buffered();
+
+    var app: Scaled = .{};
+    app.state.choices = try std.zon.parse.fromSlice(zui_design.Choices, testing.allocator, source[0 .. source.len - 1 :0], null, .{});
+    try testing.expectEqual(saved.choices, app.state.choices);
+    _ = try driver.frame(&app, Scaled.declare, &.{});
+    try testing.expectEqual(1, app.state.preferences.?.text_scale);
+    _ = try driver.click(&app, Scaled.declare, system_text_scale_id);
+    try testing.expectEqual(@as(?f32, 1.3), app.state.choices.text_scale);
+}
+
+test "ticking System moves neither a slider, its thumb nor its row, at each scale, mirrored and at larger text" {
+    const Ranges = App(.panel, &.{ .contrast, .transparency, .text_scale });
+    for ([_]f32{ 1, 1.25, 1.5, 2 }) |scale| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for ([_]f32{ 1, 2 }) |text_scale| for ([_]f32{ narrow_window_width, 1200 }) |width| {
+        errdefer std.debug.print("scale {d}, {t}, text {d}, {d} wide\n", .{ scale, direction, text_scale, width });
+        var fixture: Fixture = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        driver.scale = .{ scale, scale };
+        driver.viewport = .{ width, 1200 };
+        var app: Ranges = .{};
+        app.state.write(.contrast, 0.3);
+        app.state.write(.transparency, 0.3);
+        app.state.write(.text_scale, text_scale);
+        const settings = .{ .contrast, .transparency, .text_scale };
+        var before: [settings.len][3]zui.Rect = undefined;
+        var frame = try settleFrames(&fixture, &app, Ranges.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } }, .{ .environment = .{ .text_scale = text_scale } } });
+        inline for (settings, &before) |which, *rects| rects.* = rectsOfSlider(frame, which);
+        inline for (settings) |which| _ = try driver.click(&app, Ranges.declare, settingId(which).child("system"));
+        frame = try settleFrames(&fixture, &app, Ranges.declare, &.{});
+        inline for (settings, before) |which, rects| {
+            try testing.expectEqual(null, app.state.shown(which));
+            try testing.expectEqual(rects, rectsOfSlider(frame, which));
+        }
+    };
+}
+
+fn rectsOfSlider(frame: anytype, comptime which: Setting) [3]zui.Rect {
+    const id = settingId(which);
+    return .{ frame.rectOf(id).?, frame.rectOf(id.child("thumb")).?, frame.rectOf(id.child("row")).? };
+}
+
+test "contrast is at the system's end until the user unticks System and turns it, and follows the system again when set back" {
     const Contrasted = App(.alone, &.{.contrast});
     var fixture: Fixture = .{};
     try fixture.init();
@@ -287,6 +409,7 @@ test "contrast is a dial at the system's end until the user turns it, and follow
     var frame = try driver.frame(&app, Contrasted.declare, &.{});
     try testing.expectEqualStrings("System (100%)", (try nodeOf(frame, settingId(.contrast).child("system"))).label);
     try testing.expectEqual(@as(f32, 1), app.state.preferences.?.contrast);
+    _ = try driver.click(&app, Contrasted.declare, settingId(.contrast).child("system"));
     _ = try driver.focus(&app, Contrasted.declare, settingId(.contrast));
     _ = try driver.pressKeys(&app, Contrasted.declare, &.{.left});
     const turned_down = app.state.choices.contrast.?;
@@ -297,6 +420,7 @@ test "contrast is a dial at the system's end until the user turns it, and follow
     _ = try driver.click(&app, Contrasted.declare, settingId(.contrast).child("system"));
     _ = try driver.frame(&app, Contrasted.declare, &.{});
     try testing.expectEqual(@as(?f32, null), app.state.choices.contrast);
+    try testing.expectEqual(@as(?f32, turned_down), app.state.choices.kept.contrast);
     try testing.expectEqual(@as(f32, 0), app.state.preferences.?.contrast);
 }
 
@@ -597,6 +721,25 @@ test "a panel of every setting fits a window 360 units wide at text scales of 1 
     try expectPanelFitsNarrowWindow(2);
 }
 
+test "a panel's reset makes a need follow the system and forgets the value the user had set" {
+    const Reset = App(.panel, &.{ .contrast, .transparency, .text_scale });
+    const reset = panel_id.child("reset");
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Reset = .{};
+    app.state.write(.contrast, 0.5);
+    app.state.write(.contrast, null);
+    app.state.write(.text_scale, 1.3);
+    var frame = try driver.frame(&app, Reset.declare, &.{});
+    try testing.expect(!(try nodeOf(frame, reset)).state.disabled);
+    _ = try driver.click(&app, Reset.declare, reset);
+    try testing.expectEqual(zui_design.Choices{}, app.state.choices);
+    frame = try driver.frame(&app, Reset.declare, &.{});
+    try testing.expect((try nodeOf(frame, reset)).state.disabled);
+}
+
 fn settleFrames(fixture: *Fixture, app: anytype, comptime declare: anytype, events: []const zui.Event) !*const Ui.Frame {
     var frame = try fixture.driver.frame(app, declare, events);
     for (0..frames_to_settle) |_| frame = try fixture.driver.frame(app, declare, &.{});
@@ -690,6 +833,7 @@ test "a slider being dragged stays where it is while its changes alter the row's
     app.state.design_labels = &.{ "zui", "Compact" };
     const driver = &fixture.driver;
     driver.viewport = .{ narrow_window_width, 4000 };
+    app.state.write(.text_scale, 1);
     var frame = try settleFrames(&fixture, &app, Everything.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
     const slider_id = settingId(.text_scale);
     const slider_before = frame.rectOf(slider_id).?;

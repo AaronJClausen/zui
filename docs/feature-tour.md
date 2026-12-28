@@ -3380,8 +3380,11 @@ among many, a slider with a stop at each step, a slider for a range,
 swatches with a color picker in a popover, and a switch. A setting the
 system also reports offers "System" first, and a name read from others,
 the density or the design, reads "Custom" while the factors match none.
-Offer one setting in a toolbar, a row on a page of your own, or a panel
-of those you list, laid out in zui's order and groups with a reset. You
+Ticking "System" beside a slider reports the system's value and disables
+the slider where it stands; unticking it gives back the value the user
+had set, which `choices.kept` holds, so saving `choices` keeps it. Offer
+one setting in a toolbar, a row on a page of your own, or a panel of
+those you list, laid out in zui's order and groups with a reset. You
 keep one `State`: each frame `follow` resolves the tokens when a choice
 or the environment changed and hands back the degree of reduced motion
 to pass on to the environment. Its words are a struct of English you

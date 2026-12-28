@@ -7324,9 +7324,16 @@ pub const Choices = struct {
     pointer: ?zui.design.Pointer = null,     // enum { fine, coarse }
     idiom: ?zui.Idiom = null,                // how the application behaves (§19.19.2); planned: 33-adaptive:02-device-facts
     color_adjustment: ColorAdjustment = .off, // enum { off, red_green_protan, red_green_deutan, blue_yellow, monochrome }
+    kept: KeptValues = .{},                  // what the user had set in each need now following the system
     adjust_theme_colors: bool = true,        // 17-draw:09-color-filter's three switches
     color_filter: zui.ColorFilter.Scope = .off, // enum { off, everything, all_but_exempt }
     color_filter_strength: f32 = 1,
+};
+
+pub const KeptValues = struct {              // the needs drawn with a "System" checkbox (§19.17)
+    contrast: ?f32 = null,                   // null: the user never set one, or it is in `Choices`
+    transparency: ?f32 = null,
+    text_scale: ?f32 = null,
 };
 
 pub const Preferences = struct {
@@ -7402,6 +7409,15 @@ if (!std.meta.eql(preferences, app.preferences)) {
   `zui_design.settings` (§18.10), so a need the environment gains is
   described there once, beside its fields in `Choices` and
   `Preferences`, and followed with no other code.
+- **Following keeps what the user had set.** Contrast, transparency and
+  text scale are each drawn with a "System" checkbox beside the control
+  (§19.17), which overrides the value and does not replace it. So
+  `choose` with null moves the value the user had set into
+  `Choices.kept`, and with a value empties it there. Null in the need's
+  own field alone means "follow": `Preferences.from` never reads `kept`.
+  An application saves it with the rest of `Choices`, so the value
+  survives a restart. A need drawn as a choice or as swatches has
+  "System" among its options, and keeps nothing.
 - **A page the user chooses** is the base as it is (§18.4): its OKLab
   lightness decides the rules, so `Preferences.from` makes
   `Preferences.theme` `light` for a page at L 0.70 or above and `dark`
@@ -8519,11 +8535,13 @@ a value a panel can hold at run time.
   its row out.
 
 - **Every field is described.** A field of `Factors`, or of `Choices`
-  but `factors`, with no description fails the build, naming it
-  (§18.12), so the description is where a factor or a need joins.
+  but `factors` and `kept`, with no description fails the build, naming
+  it (§18.12), so the description is where a factor or a need joins.
 
 - **A setting that follows the system** shows "System" first, with what
-  the system says; choosing it writes null.
+  the system says; choosing it writes null. Beside a range, steps or a
+  switch it is a checkbox that overrides the control without moving it,
+  and `Choices.kept` has a field for the setting (§18.3).
 
 - **A name read from others** shows "Custom" while they match none, and
   choosing a name writes them (§18.3).
@@ -13362,15 +13380,20 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   popover for a color, a switch for on or off. A setting that follows
   the system has "System" first, showing what the system says: a segment
   or an option of a choice, a button before a color's swatches, and a
-  checkbox before a slider or a switch, which shows the system's value
-  until moved, fixing it; a name read from others shows "Custom" while
-  they match none; `face` offers only `application` and the faces
-  `typefaces`, else the design's, gives a typeface, and the face shown;
-  `design` lists `designs`, at most 32, counting the rest in
-  `unlisted_designs`. It returns true when the choice changed, after
-  writing it through `zui_design.choose`, or `chooseDesign`. The control
-  is `id`; a "System" checkbox or button `id.child("system")`; a color's
-  swatches `id.indexedChild("swatch", i)`, its picker's button
+  checkbox before a slider or a switch. While it is ticked the control
+  is disabled at the value the user last set, or at the system's if they
+  never set one, the text beside a slider says the system's value, and
+  the control's label to an assistive technology is the setting's and
+  what the system says, "Text scale, System (100%)". Unticking it gives
+  the user's value back, or fixes the system's if there is none; a name
+  read from others shows "Custom" while they match none; `face` offers
+  only `application` and the faces `typefaces`, else the design's, gives
+  a typeface, and the face shown; `design` lists `designs`, at most 32,
+  counting the rest in `unlisted_designs`. It returns true when the
+  choice changed, after writing it through `zui_design.choose`, or
+  `chooseDesign`. The control is `id`; a "System" checkbox or button
+  `id.child("system")`; a color's swatches
+  `id.indexedChild("swatch", i)`, its picker's button
   `id.child("more")`. The page, which follows no system, has a "Design's
   own" button first, `id.child("own")`, and its picker opens on the
   design's page.
@@ -13393,10 +13416,11 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   still overflows a window narrower than it. **A panel** is rows of the
   settings listed, in zui's order and `zui_design.SettingGroup`'s groups
   whatever the list's order, with a reset that writes each listed
-  setting back: a factor to the design's preset, a need to null, the
-  page to null. A row's control is `id.child("<setting>")`, a group's
-  box `id.child("look")` or `id.child("needs")`, the reset
-  `id.child("reset")`, disabled while nothing listed would change.
+  setting back: a factor to the design's preset, a need to null, its
+  kept value forgotten, the page to null. A row's control is
+  `id.child("<setting>")`, a group's box `id.child("look")` or
+  `id.child("needs")`, the reset `id.child("reset")`, disabled while
+  nothing listed would change.
 - **Its words** are `Words`, a struct of English: `system`, `custom` and
   `reset`, each setting's label and description, and each value's label,
   a setting described later taking its label from its name until it is

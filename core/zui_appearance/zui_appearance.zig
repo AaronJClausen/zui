@@ -318,7 +318,7 @@ pub fn State(comptime Tokens: type) type {
         }
 
         /// Resets a factor or a name to the design's presets, and a need to
-        /// follow the system.
+        /// follow the system, forgetting the value the user had set.
         pub fn reset(self: *Self, comptime setting: Setting) void {
             const name = @tagName(setting);
             switch (setting) {
@@ -331,6 +331,7 @@ pub fn State(comptime Tokens: type) type {
                     if (self.choices.factors) |*chosen| @field(chosen, name) = @field(self.presets(), name);
                 } else {
                     zui_design.choose(&self.choices, self.presets(), setting, @field(zui_design.Choices{}, name));
+                    if (comptime @hasField(zui_design.KeptValues, name)) @field(self.choices.kept, name) = null;
                 },
             }
             if (self.choices.factors) |chosen| {
@@ -542,11 +543,13 @@ pub fn Appearance(comptime WidgetsType: type) type {
             const values = comptime std.enums.values(Value);
             self.openControls(ui, compact);
             defer ui.close();
-            var changed = self.systemCheckbox(ui, id, which, state, state.shown(which));
+            var changed = self.systemCheckbox(ui, id, which, state);
+            const overridable = overridableOf(ui, which, state);
             if (compact) self.openControls(ui, false);
             defer if (compact) ui.close();
-            var index = indexOfTag(Value, state.shown(which) orelse systemValue(ui, which, state) orelse values[0]);
-            if (self.widgets.slider(ui, id, &index, .{ .min = 0, .max = @floatFromInt(values.len - 1), .step = 1, .ticks = true, .bubble = false, .label = wordOf(state, which).label })) {
+            var index = indexOfTag(Value, overridable.set);
+            var label_bytes: [spoken_label_capacity]u8 = undefined;
+            if (self.widgets.slider(ui, id, &index, .{ .min = 0, .max = @floatFromInt(values.len - 1), .step = 1, .ticks = true, .bubble = false, .disabled = overridable.overridden_by != null, .label = spokenLabel(ui, which, state, &label_bytes) })) {
                 index = @min(index, values.len - 1);
                 state.write(which, values[index]);
                 changed = true;
@@ -557,7 +560,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
                 var measured_bytes: [label_capacity]u8 = undefined;
                 widest = @max(widest, self.measuredWidth(ui, valueLabel(which, state, value, &measured_bytes)));
             }
-            self.valueText(ui, valueLabel(which, state, values[index], &value_bytes), widest);
+            self.valueText(ui, valueLabel(which, state, overridable.overridden_by orelse values[index], &value_bytes), widest);
             return changed;
         }
 
@@ -565,27 +568,31 @@ pub fn Appearance(comptime WidgetsType: type) type {
             const ends = comptime zui_design.descriptionOf(which).range;
             self.openControls(ui, compact);
             defer ui.close();
-            var changed = self.systemCheckbox(ui, id, which, state, state.shown(which));
+            var changed = self.systemCheckbox(ui, id, which, state);
+            const overridable = overridableOf(ui, which, state);
             if (compact) self.openControls(ui, false);
             defer if (compact) ui.close();
-            var value: f32 = state.shown(which) orelse systemValue(ui, which, state) orelse ends[0];
-            if (self.widgets.slider(ui, id, &value, .{ .min = ends[0], .max = ends[1], .step = (ends[1] - ends[0]) / range_steps_per_span, .bubble = false, .label = wordOf(state, which).label })) {
+            var value: f32 = overridable.set;
+            var label_bytes: [spoken_label_capacity]u8 = undefined;
+            if (self.widgets.slider(ui, id, &value, .{ .min = ends[0], .max = ends[1], .step = (ends[1] - ends[0]) / range_steps_per_span, .bubble = false, .disabled = overridable.overridden_by != null, .label = spokenLabel(ui, which, state, &label_bytes) })) {
                 state.write(which, value);
                 changed = true;
             }
             var percent_bytes: [label_capacity]u8 = undefined;
             var end_bytes: [label_capacity]u8 = undefined;
             const widest = @max(self.measuredWidth(ui, percentText(ends[0], &percent_bytes)), self.measuredWidth(ui, percentText(ends[1], &end_bytes)));
-            self.valueText(ui, percentText(value, &percent_bytes), widest);
+            self.valueText(ui, percentText(overridable.overridden_by orelse value, &percent_bytes), widest);
             return changed;
         }
 
         fn onOff(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, compact: bool) bool {
             self.openControls(ui, compact);
             defer ui.close();
-            var changed = self.systemCheckbox(ui, id, which, state, state.shown(which));
-            var on: bool = state.shown(which) orelse systemValue(ui, which, state) orelse false;
-            if (self.widgets.toggle(ui, id, "", &on, .{ .label = wordOf(state, which).label })) {
+            var changed = self.systemCheckbox(ui, id, which, state);
+            const overridable = overridableOf(ui, which, state);
+            var on: bool = overridable.set;
+            var label_bytes: [spoken_label_capacity]u8 = undefined;
+            if (self.widgets.toggle(ui, id, "", &on, .{ .disabled = overridable.overridden_by != null, .label = spokenLabel(ui, which, state, &label_bytes) })) {
                 state.write(which, on);
                 changed = true;
             }
@@ -669,21 +676,14 @@ pub fn Appearance(comptime WidgetsType: type) type {
             });
         }
 
-        /// Unchecking it fixes what the system says.
-        fn systemCheckbox(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, shown: ?ValueOf(which)) bool {
+        fn systemCheckbox(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype) bool {
             if (comptime !followsSystem(which)) return false;
-            var following = shown == null;
+            const overridable = overridableOf(ui, which, state);
+            var following = overridable.overridden_by != null;
             var system_bytes: [label_capacity]u8 = undefined;
             if (!self.widgets.checkbox(ui, id.child("system"), systemLabel(ui, which, state, &system_bytes), &following, .{})) return false;
             if (following) return writeSystem(state, which);
-            const Value = ValueOf(which);
-            const fixed: Value = systemValue(ui, which, state) orelse switch (@typeInfo(Value)) {
-                .@"enum" => std.enums.values(Value)[0],
-                .bool => false,
-                .float => zui_design.descriptionOf(which).range[0],
-                else => return false,
-            };
-            state.write(which, fixed);
+            state.write(which, overridable.set);
             return true;
         }
 
@@ -713,6 +713,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
 }
 
 const label_capacity = 64;
+const spoken_label_capacity = 256;
 const value_text_width = 96;
 const overflow_tolerance = 0.5;
 
@@ -871,6 +872,44 @@ fn systemValue(ui: anytype, comptime which: Setting, state: anytype) ?ValueOf(wh
     if (comptime follows_system == null) return null;
     const system = state.systemEnvironment(ui.environment());
     return (comptime follows_system.?)(&system);
+}
+
+/// The value of a control with a "System" checkbox beside it.
+fn Overridable(comptime Value: type) type {
+    return struct {
+        /// Where the control stands, and what unticking "System" fixes.
+        set: Value,
+        /// The system's value while the setting follows it.
+        overridden_by: ?Value,
+    };
+}
+
+fn overridableOf(ui: anytype, comptime which: Setting, state: anytype) Overridable(ValueOf(which)) {
+    const chosen = state.shown(which);
+    if (comptime !followsSystem(which)) return .{ .set = chosen orelse lowestOf(which), .overridden_by = null };
+    if (chosen) |value| return .{ .set = value, .overridden_by = null };
+    const kept = @field(state.choices.kept, @tagName(which));
+    const system = systemValue(ui, which, state) orelse kept orelse lowestOf(which);
+    return .{ .set = kept orelse system, .overridden_by = system };
+}
+
+fn lowestOf(comptime which: Setting) ValueOf(which) {
+    const Value = ValueOf(which);
+    return switch (@typeInfo(Value)) {
+        .@"enum" => std.enums.values(Value)[0],
+        .bool => false,
+        else => zui_design.descriptionOf(which).range[0],
+    };
+}
+
+/// A setting's label, and what the system says while the setting follows it:
+/// "Text scale, System (100%)".
+fn spokenLabel(ui: anytype, comptime which: Setting, state: anytype, bytes: *[spoken_label_capacity]u8) []const u8 {
+    const label = wordOf(state, which).label;
+    if (comptime !followsSystem(which)) return label;
+    if (state.shown(which) != null) return label;
+    var system_bytes: [label_capacity]u8 = undefined;
+    return std.fmt.bufPrint(bytes, "{s}, {s}", .{ label, systemLabel(ui, which, state, &system_bytes) }) catch label;
 }
 
 fn systemLabel(ui: anytype, comptime which: Setting, state: anytype, bytes: *[label_capacity]u8) []const u8 {

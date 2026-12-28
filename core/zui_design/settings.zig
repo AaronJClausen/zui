@@ -5,6 +5,7 @@ const zui_design = @import("zui_design.zig");
 const design = zui.design;
 const Factors = design.Factors;
 const Choices = zui_design.Choices;
+const KeptValues = zui_design.KeptValues;
 const Environment = zui.Environment;
 
 pub const Setting = enum {
@@ -111,10 +112,19 @@ pub fn checkDescribed(comptime Settings: type) void {
         for (std.meta.fieldNames(Factors)) |name| {
             if (!@hasField(Settings, name)) @compileError("zui_design: zui.design.Factors." ++ name ++ " has no description in zui_design.settings");
         }
-        for (std.meta.fieldNames(Choices)) |name| {
-            if (std.mem.eql(u8, name, "factors")) continue;
+        for (needNames()) |name| {
             if (!@hasField(Settings, name)) @compileError("zui_design: zui_design.Choices." ++ name ++ " has no description in zui_design.settings");
         }
+    }
+}
+
+pub fn needNames() []const []const u8 {
+    comptime {
+        var names: []const []const u8 = &.{};
+        for (std.meta.fields(Choices)) |field| {
+            if (field.type != ?Factors and field.type != KeptValues) names = names ++ .{field.name};
+        }
+        return names;
     }
 }
 
@@ -157,6 +167,10 @@ pub fn choose(choices: *Choices, presets: Factors, comptime setting: Setting, va
         @field(factors, name) = value;
         choices.factors = factors;
     } else {
+        if (comptime @hasField(KeptValues, name)) {
+            const kept = &@field(choices.kept, name);
+            kept.* = if (value == null) @field(choices, name) orelse kept.* else null;
+        }
         @field(choices, name) = value;
         if (setting == .theme) choices.page = null;
     }

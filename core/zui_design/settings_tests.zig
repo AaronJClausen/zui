@@ -160,6 +160,24 @@ test "a typeface sets every role in the fonts of the face, the icon font kept, a
     }
 }
 
+test "following the system keeps the value the user had set, following twice does not lose it, and a new value replaces it" {
+    var choices: zui_design.Choices = .{};
+    inline for (comptime std.meta.fieldNames(zui_design.KeptValues)) |name| {
+        const need = @field(zui_design.Setting, name);
+        zui_design.choose(&choices, harbor.factors, need, 0.75);
+        try testing.expectEqual(@as(?f32, null), @field(choices.kept, name));
+        for (0..2) |_| {
+            zui_design.choose(&choices, harbor.factors, need, null);
+            try testing.expectEqual(@as(?f32, null), @field(choices, name));
+            try testing.expectEqual(@as(?f32, 0.75), @field(choices.kept, name));
+        }
+        try testing.expectEqual(@field(zui_design.Preferences{}, name), @field(zui_design.Preferences.from(&.{}, choices), name));
+        zui_design.choose(&choices, harbor.factors, need, 0.5);
+        try testing.expectEqual(@as(?f32, 0.5), @field(choices, name));
+        try testing.expectEqual(@as(?f32, null), @field(choices.kept, name));
+    }
+}
+
 test "every factor and need has a description, and each setting's value type is its choice's" {
     zui_design.checkDescribed(@TypeOf(zui_design.settings));
     for (std.enums.values(zui_design.Setting)) |setting| {
