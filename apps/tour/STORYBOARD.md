@@ -660,26 +660,34 @@ app's settings.
 
 ```text
 ┌ Settings ─────────────────────────────────────────────────────────────────────┐
-│ ┌──────────────────┐ ┌ Appearance ──────────────────────────────────────────┐ │
-│ │ Profile          │ │ Design      [Default ▾]  Fluent · Libadwaita · …      │ │
-│ │ ▸ Appearance     │ │ Density     (Compact | Comfortable | Roomy | Custom) │ │
-│ │ Notifications    │ │ Spacing     [━━●━━] Comfortable                      │ │
-│ │ Units & time     │ │ Text size   [━━●━━] Regular                          │ │
-│ │ Port rules       │ │ Typeface    (Berthline's own | Monospace | Comic …)  │ │
-│ │ Simulation       │ │ Corner shape (Round | Continuous | Chamfer)          │ │
-│ │ Performance      │ │ Corners     [━━●━━] Smooth                           │ │
-│ │ Accessibility    │ │ Border width [━●━━] Thin                             │ │
-│ │ Developer        │ │ Accent      [System (…)] ■ ■ ■ ■ ■ ■ ■ ■ [More colors]│ │
-│ │ About            │ ├ Light or dark ───────────────────────────────────────┤ │
-│ └──────────────────┘ │ Theme       (System (Dark) | Light | Dark)           │ │
-│                      │ [Reset appearance]                                   │ │
-│                      ├ Display ─────────────────────────────────────────────┤ │
+│ ┌──────────────────┐ [Presets] [Color and theme] [Size, spacing and shape]    │
+│ │ Profile          │ [Text and layout] [Animation, motion and performance]    │
+│ │ ▸ Appearance     │ ┌ Presets ─────────────────────────────────────────────┐ │
+│ │ Notifications    │ │ Design      [Default ▾]  Fluent · Libadwaita · …     │ │
+│ │ Units & time     │ │ Density     (Compact | Comfortable | Roomy | Custom) │ │
+│ │ Port rules       │ ├ Color and theme ─────────────────────────────────────┤ │
+│ │ Simulation       │ │ Theme       (System (Dark) | Light | Dark)           │ │
+│ │ Developer        │ │ Page color  [Design's own] ■ ■ ■ ■ ■ ■ [More colors] │ │
+│ │ About            │ │ Accent      [System (…)] ■ ■ ■ ■ ■ ■ [More colors]   │ │
+│ └──────────────────┘ │ Contrast    [✓] System  [●━━━━] 0%                   │ │
+│                      │ Transparency, Color adjustments                      │ │
+│                      ├ Size, spacing and shape ─────────────────────────────┤ │
+│                      │ Spacing     [━━●━━] Comfortable                      │ │
+│                      │ Target size, Corner shape, Corners, Border width     │ │
+│                      ├ Text and layout ─────────────────────────────────────┤ │
+│                      │ Text size   [━━●━━] Regular                          │ │
+│                      │ Text scale, Typeface                                 │ │
 │                      │ Layout direction (Left to right | Right to left)     │ │
-│                      │ Map rendering (Full | Reduced | Flat)                │ │
 │                      │ Zoom        [-] 100% [+]                             │ │
-│                      │ ┌ Preview ───────────────────────────────────────┐   │ │
-│                      │ │ a card, a button and status chips              │   │ │
-│                      │ └────────────────────────────────────────────────┘   │ │
+│                      ├ Animation, motion and performance ───────────────────┤ │
+│                      │ Motion      (None | Smooth | Bouncy)                 │ │
+│                      │ Motion pace, Reduce motion                           │ │
+│                      │ Map rendering (Full | Reduced | Flat)                │ │
+│                      │ Readout, Live mode, Refresh, [Open performance panel]│ │
+│                      └──────────────────────────────────────────────────────┘ │
+│                      [Reset appearance]                                       │
+│                      ┌ Preview ─────────────────────────────────────────────┐ │
+│                      │ a card, a button and status chips                    │ │
 │                      └──────────────────────────────────────────────────────┘ │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -687,22 +695,21 @@ app's settings.
 | Section | Settings | Where it shows |
 |---|---|---|
 | Profile | name, initials or photo (`avatar`), email, role | the title bar, the Dashboard's greeting, the captain portal's sender |
-| Appearance | `zui_appearance`'s panel of the look, every setting `zui_design` describes in it (design, density, spacing, text size, typeface, corner shape, corners, border width, accent), and of light or dark; then the tour's own: layout direction, map rendering, zoom | every page at once |
+| Appearance | one page of `zui_appearance`'s five groups, with a button for each above them that brings it to the top. Presets: design, density. Color and theme: theme, page color, accent, contrast, transparency, color adjustments. Size, spacing and shape: spacing, target size (larger targets for a finger), corner shape, corners, border width. Text and layout: text size, text scale, typeface; then the tour's own layout direction and zoom. Animation, motion and performance: motion, motion pace, reduce motion; then the tour's own map rendering, readout (hidden, status bar, status bar and strip), live mode, 1 Hz refresh and *Open performance panel* | every page at once; a color adjustment also re-colors vessel status on the map and the chart's series; the readout in the status bar (§7) |
 | Notifications | per category (requests, incidents, weather, ETA changes): in app, on the desktop, both or none; quiet hours (two `timePicker`s); a *Send test* button | the bell, toasts, the host's notifications |
 | Units & time | knots or km/h; metres or feet; port time or UTC; 24-hour or 12-hour | every readout, the timeline's ticks, the portal |
 | Port rules | under-keel clearance, the berthing wind limit (the model holds one for every berth), the tugs by length and in high wind, reefer priority, grid soft cap, as a `propertyGrid` with changed-from-default dots | the model, so the Schedule, the map's channel band, the portal's windows and the grid (§4.2) |
 | Simulation | scenario (Spring tides, Night gale, Peak season, Quiet Sunday), speed, weather severity, traffic volume, *Restart scenario* | the whole port; a restart is identical each time, which a `banner` notes |
-| Performance | the readout (hidden, status bar, status bar and strip), live mode, the 1 Hz refresh, *Open frame inspector* | the status bar (§7) |
-| Accessibility | `zui_appearance`'s panel of the other needs: high contrast, transparency, text scale, color adjustments, reduce motion, target size (larger targets for a finger) | every animation, surface, text and control; a color adjustment also re-colors vessel status on the map and the chart's series |
 | Developer | `zui_debug` panel (F12), *Stress scenarios* (§5.13), *Watch window* | — |
 | About | Berthline's version, and *About zui* (§5.15) | — |
 
 - **Out front:** the settings are real and spread; a `groupBox` per
   group, a `labeledRowWith` per setting with its description,
   `segmented`, `slider`, `dropdown`, `toggle`, `colorPicker`,
-  `propertyGrid`. Appearance and Accessibility are `zui_appearance`'s
-  panels, in the tour's words, so a setting `zui_design` describes later
-  shows there with no edit to the tour.
+  `propertyGrid`. Appearance is `zui_appearance`'s groups, in the tour's
+  words, the tour's own settings after those they belong with, so a
+  setting `zui_design` describes later shows there with no edit to the
+  tour.
 - **In support:** the tokens resolve again only in the frame a choice
   changes; a choice set "System" follows the host's environment until
   the user overrides it.
@@ -814,7 +821,7 @@ pushes anything else:
   status bar (or its own window, *Pop out*): today's strip and frame
   inspector together, with the 120-frame sparkline, the split of the
   last frame, the limits and diagnostics, and the environment.
-- *Settings › Performance* chooses hidden, compact, or compact with the
+- *Settings › Appearance* chooses hidden, compact, or compact with the
   full strip docked above the status bar for those who want it always.
 
 ### 7.2 Why today's strip moves, and the rule that fixes it
@@ -882,7 +889,7 @@ widgets.readout(ui, .of("clock"), .{ .widest = "23:59:59" }, "{d:0>2}:{d:0>2}:{d
 | Motion: tween, spring, exit ghosts, reduced motion | Schedule's cards, departing ships | vessels gliding, every overlay |
 | Effects: gradient, shadow, glow, backdrop blur, transform, materials | the map's lighting, *Map rendering* | vessel headings, panels over the map |
 | Corner shapes | the map's chamfered labels | every card |
-| Design tokens: theme, high contrast, density, color adjustments, text scale, direction | Settings › Appearance | everything |
+| Design tokens: theme, high contrast, density, color adjustments, text scale, direction, motion | Settings › Appearance | everything |
 | Designs (`zui_themes`) | the design dropdown | — |
 | Zoom | Ctrl+= and Ctrl+- | — |
 | `zui_widgets`, every widget | listed per page in §5 | — |
@@ -919,9 +926,8 @@ the documents current. Proposed as items of
 2. **Readouts and the status bar:** `zui_widgets.readout`, the shell's
    status bar with the compact performance readout and the panel; the
    strip goes. This fixes the instability first, on today's screens.
-3. **The shell:** title bar, rail, banner, Settings with Appearance,
-   Performance and Accessibility; the preferences popover goes; folds in
-   `11-polish:47-design-switcher`.
+3. **The shell:** title bar, rail, banner, Settings with Appearance; the
+   preferences popover goes; folds in `11-polish:47-design-switcher`.
 4. **Schedule and Harbour** on the model, with the command queue;
    Kanban, Gesture Arena and Light Lab go.
 5. **The captain portal:** request and voyage, behind a role switch on

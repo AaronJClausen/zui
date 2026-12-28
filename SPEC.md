@@ -7426,7 +7426,8 @@ if (!std.meta.eql(preferences, app.preferences)) {
   theme setting shows the side a chosen page made, and
   `zui_design.pageColorOf(design, theme)` gives the design's own page as
   a color. It is repaired as a chosen accent is, never fatally (§18.4).
-- **A need wins over the look.** A compact spacing or a smaller text
+- **A need wins over the look,** and `is_need` in its description says
+  which settings are needs (§18.10). A compact spacing or a smaller text
   size leaves `text_scale` as it is (§18.6); at a contrast of 1 no
   outline is narrower than 1 (§18.7) and no surface is translucent
   (§18.9).
@@ -8465,27 +8466,30 @@ setting described later reaches every panel with no edit there.
 
 ```zig
 pub const Setting = enum {
-    design, density, spacing, text_size, face, corner_shape, corner_radius, border_width, accent,
-    motion_style, motion_target,
-    theme, page, contrast, transparency, text_scale, color_adjustment, reduced_motion, pointer,
-    idiom,                                                      // planned: 33-adaptive:02-device-facts
+    design, density,
+    theme, page, accent, contrast, transparency, color_adjustment,
     adjust_theme_colors, color_filter, color_filter_strength,   // planned: 17-draw:09-color-filter
+    spacing, pointer, corner_shape, corner_radius, border_width,
+    idiom,                                                      // planned: 33-adaptive:02-device-facts
+    text_size, text_scale, face,
+    motion_style, motion_target, reduced_motion,
 };
 pub const SettingKind = enum { few, many, steps, range, color, on_off };
-pub const SettingGroup = enum { look, needs };
+pub const SettingGroup = enum { presets, color_and_theme, size_spacing_and_shape, text_and_layout, motion_and_performance };
 
 pub fn SettingDescription(comptime Value: type) type {
     return struct {
         pub const Chosen = Value;                  // its choice's type, without the `?`
         kind: SettingKind,
-        group: SettingGroup,
+        group: SettingGroup,                       // what a person wants to change
+        is_need: bool = false,                     // the user's alone: no design sets it, and it wins over one
         follows_system: ?*const fn (environment: *const zui.Environment) ?Value = null,  // what a null choice reads; null where the system says nothing
         named_from: []const Setting = &.{},        // a name read from these, "Custom" when they match none
         range: [2]f32 = .{ 0, 1 },                 // a range's ends
     };
 }
 
-pub const settings = .{ .design = SettingDescription(usize){ .kind = .many, .group = .look, .named_from = … }, … }; // a field per `Setting`
+pub const settings = .{ .design = SettingDescription(usize){ .kind = .many, .group = .presets, .named_from = … }, … }; // a field per `Setting`
 pub fn ValueOf(comptime setting: Setting) type
 pub fn descriptionOf(comptime setting: Setting) SettingDescription(ValueOf(setting))  // @field(settings, @tagName(setting))
 ```
@@ -8501,34 +8505,43 @@ a value a panel can hold at run time.
   range, as a slider between its ends; a color, as swatches with a
   picker in a popover; and on or off, as a switch.
 
-  | Setting | Group | Kind | Value | Follows the system | Named from |
-  |---|---|---|---|---|---|
-  | `design` | look | many | an index into the designs the application offers | | every factor |
-  | `density` | look | few | `Density` | | `spacing`, `text_size` |
-  | `spacing` | look | steps | `Spacing` | | |
-  | `text_size` | look | steps | `TextSize` | | |
-  | `face` | look | few | `Face` | | |
-  | `corner_shape` | look | few | `CornerShape` | | |
-  | `corner_radius` | look | steps | `CornerSize` | | |
-  | `border_width` | look | steps | `BorderWidth` | | |
-  | `accent` | look | color | `zui.Color` | `Environment.accent`, else the design's | |
-  | `motion_style` | look | few | `MotionStyle` | | |
-  | `motion_target` | look | steps | `MotionTarget` | | |
-  | `theme` | needs | few | `Environment.Theme` | `Environment.theme` | |
-  | `page` | needs | color | `zui.Color` | | |
-  | `contrast` | needs | range, 0 to 1 | `f32` | 1 at `high`, 0 at `normal` | |
-  | `transparency` | needs | range, 0 to 1 | `f32` | 0 under reduced transparency, else 1 | |
-  | `text_scale` | needs | range, 0.5 to 2 | `f32` | `Environment.text_scale` | |
-  | `color_adjustment` | needs | many | `ColorAdjustment` | | |
-  | `reduced_motion` | needs | few | `zui.ReducedMotion` | `all` where `Environment.reduced_motion` is true, else `none` | |
-  | `pointer` | needs | few | `Pointer` | `.coarse` where `Environment.pointing.fine` is false | |
-  | `idiom` | needs | few | `zui.Idiom` | `zui.idiomOf(environment)` | |
-  | `adjust_theme_colors`, `color_filter`, `color_filter_strength` | needs | on_off, few, range | `bool`, `zui.ColorFilter.Scope`, `f32` | | |
+  | Setting | Group | A need | Kind | Value | Follows the system | Named from |
+  |---|---|---|---|---|---|---|
+  | `design` | presets | | many | an index into the designs the application offers | | every factor |
+  | `density` | presets | | few | `Density` | | `spacing`, `text_size` |
+  | `theme` | color and theme | yes | few | `Environment.Theme` | `Environment.theme` | |
+  | `page` | color and theme | yes | color | `zui.Color` | | |
+  | `accent` | color and theme | | color | `zui.Color` | `Environment.accent`, else the design's | |
+  | `contrast` | color and theme | yes | range, 0 to 1 | `f32` | 1 at `high`, 0 at `normal` | |
+  | `transparency` | color and theme | yes | range, 0 to 1 | `f32` | 0 under reduced transparency, else 1 | |
+  | `color_adjustment` | color and theme | yes | many | `ColorAdjustment` | | |
+  | `adjust_theme_colors`, `color_filter`, `color_filter_strength` | color and theme | yes | on_off, few, range | `bool`, `zui.ColorFilter.Scope`, `f32` | | |
+  | `spacing` | size, spacing and shape | | steps | `Spacing` | | |
+  | `pointer` | size, spacing and shape | yes | few | `Pointer` | `.coarse` where `Environment.pointing.fine` is false | |
+  | `corner_shape` | size, spacing and shape | | few | `CornerShape` | | |
+  | `corner_radius` | size, spacing and shape | | steps | `CornerSize` | | |
+  | `border_width` | size, spacing and shape | | steps | `BorderWidth` | | |
+  | `idiom` | size, spacing and shape | yes | few | `zui.Idiom` | `zui.idiomOf(environment)` | |
+  | `text_size` | text and layout | | steps | `TextSize` | | |
+  | `text_scale` | text and layout | yes | range, 0.5 to 2 | `f32` | `Environment.text_scale` | |
+  | `face` | text and layout | | few | `Face` | | |
+  | `motion_style` | animation, motion and performance | | few | `MotionStyle` | | |
+  | `motion_target` | animation, motion and performance | | steps | `MotionTarget` | | |
+  | `reduced_motion` | animation, motion and performance | yes | many | `zui.ReducedMotion` | `all` where `Environment.reduced_motion` is true, else `none` | |
 
   `page` follows no system: null is the design's page, whose first
   choice reads as the design's own. Choosing `theme`, or setting it back
-  to the system's, writes `page` null. `Setting`'s order is zui's order
-  in a panel, and `group` its groups.
+  to the system's, writes `page` null.
+
+- **The groups** say what a person wants to change, and what
+  accessibility needs sits in the group it concerns: `presets`,
+  `color_and_theme`, `size_spacing_and_shape`, `text_and_layout` and
+  `motion_and_performance`. `Setting`'s order is zui's order in a panel,
+  the groups one after another.
+
+- **A need is a fact of its own.** `is_need` marks a setting only the
+  user makes: no design sets one, and it wins over the design (§18.3).
+  It places nothing on a page.
 
 - **`idiom` offers what the build includes.** Its control lists the
   idioms of `Config.idioms`, and in a context with one, a panel leaves
@@ -13305,8 +13318,11 @@ module on the public API (§3.3), it imports `zui`, `zui_design`,
 ```zig
 pub fn of(widgets: anytype) Appearance(@TypeOf(widgets))   // a zui_widgets.Widgets(Ui, Skin), as zui_widgets_data.of takes
 pub const all: []const zui_design.Setting                   // every setting, in zui's order
-pub const look: []const zui_design.Setting                  // the look's, `design` and `density` first
-pub const needs: []const zui_design.Setting
+pub const presets: []const zui_design.Setting               // and a list for each other `SettingGroup` (§18.10):
+pub const color_and_theme: []const zui_design.Setting
+pub const size_spacing_and_shape: []const zui_design.Setting
+pub const text_and_layout: []const zui_design.Setting
+pub const motion_and_performance: []const zui_design.Setting
 
 pub fn State(comptime Tokens: type) type {                  // a zui.design.Tokens(Ui, ExtraRoles)
     return struct {
@@ -13347,7 +13363,7 @@ pub const Words = struct {
     groups: GroupWords = .{},                                // a title for each `SettingGroup`
     settings: SettingWords = .{},                            // a field per `Setting`: `label`, `description`, `values`, an enum's a label per tag
 };
-pub const previews = struct { Row, Panel };                  // each with `zuiPreviews`: a row of each kind a setting is described as, the look's and the needs' panels
+pub const previews = struct { Row, Panel };                  // each with `zuiPreviews`: a row of each kind a setting is described as, and each group's panel
 pub const Followed = struct {
     resolved: bool,                                          // the tokens changed
     pass_on: ?zui.EnvironmentChange = null,                  // to send in the next record: `reduced_motion_choice`
@@ -13358,11 +13374,13 @@ pub const Followed = struct {
 pub fn setting(self, ui: *Ui, id: zui.Id, comptime which: zui_design.Setting, state: anytype) bool
 pub fn row(self, ui: *Ui, id: zui.Id, comptime which: zui_design.Setting, state: anytype) bool
 pub fn panel(self, ui: *Ui, id: zui.Id, comptime settings: []const zui_design.Setting, state: anytype) bool
+pub fn openGroup(self, ui: *Ui, id: zui.Id, comptime group: zui_design.SettingGroup, state: anytype) OpenGroup  // struct { changed: bool, pub fn end(group, ui: *Ui) void }
+pub fn resetButton(self, ui: *Ui, id: zui.Id, comptime settings: []const zui_design.Setting, state: anytype) bool
 ```
 
 ```zig
 const appearance = zui_appearance.of(widgets);
-if (appearance.panel(ui, .of("look"), zui_appearance.look, &app.appearance)) app.saveChoices();
+if (appearance.panel(ui, .of("appearance"), zui_appearance.all, &app.appearance)) app.saveChoices();
 _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
 ```
 
@@ -13415,12 +13433,18 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   dropdown is as wide as its widest word, so a label of one long word
   still overflows a window narrower than it. **A panel** is rows of the
   settings listed, in zui's order and `zui_design.SettingGroup`'s groups
-  whatever the list's order, with a reset that writes each listed
-  setting back: a factor to the design's preset, a need to null, its
-  kept value forgotten, the page to null. A row's control is
-  `id.child("<setting>")`, a group's box `id.child("look")` or
-  `id.child("needs")`, the reset `id.child("reset")`, disabled while
-  nothing listed would change.
+  whatever the list's order, each group in a box under its title, which
+  wraps in a narrow window, with a reset that writes each listed setting
+  back: a factor to the design's preset, a need to null, its kept value
+  forgotten, the page to null. A row's control is
+  `id.child("<setting>")`, a group's box `id.child("<group>")`, such as
+  `id.child("color_and_theme")`, the reset `id.child("reset")`, disabled
+  while nothing listed would change.
+- **An application's own settings join a group:** `openGroup` opens a
+  group's box with the rows of all its settings, at the ids a panel of
+  the same `id` gives them; the application declares its rows after them
+  and calls `end`. `resetButton` is a panel's reset alone, for a page
+  made of open groups; it leaves the application's own settings.
 - **Its words** are `Words`, a struct of English: `system`, `custom` and
   `reset`, each setting's label and description, and each value's label,
   a setting described later taking its label from its name until it is

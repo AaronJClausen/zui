@@ -178,6 +178,58 @@ test "following the system keeps the value the user had set, following twice doe
     }
 }
 
+test "every setting is in one group, and Setting lists the groups one after another in zui's order" {
+    const Setting = zui_design.Setting;
+    const groups = [_]struct { zui_design.SettingGroup, []const Setting }{
+        .{ .presets, &.{ .design, .density } },
+        .{ .color_and_theme, &.{ .theme, .page, .accent, .contrast, .transparency, .color_adjustment } },
+        .{ .size_spacing_and_shape, &.{ .spacing, .pointer, .corner_shape, .corner_radius, .border_width } },
+        .{ .text_and_layout, &.{ .text_size, .text_scale, .face } },
+        .{ .motion_and_performance, &.{ .motion_style, .motion_target, .reduced_motion } },
+    };
+    const in_order = std.enums.values(Setting);
+    var position: usize = 0;
+    for (groups, std.enums.values(zui_design.SettingGroup)) |expected, group| {
+        try testing.expectEqual(expected[0], group);
+        for (expected[1]) |setting| {
+            try testing.expectEqual(setting, in_order[position]);
+            switch (setting) {
+                inline else => |known| try testing.expectEqual(group, zui_design.descriptionOf(known).group),
+            }
+            position += 1;
+        }
+    }
+    try testing.expectEqual(in_order.len, position);
+}
+
+fn valueUnlikeTheSystems(comptime Value: type) Value {
+    if (Value == zui.Color) return .rgb(0x142434);
+    return switch (@typeInfo(Value)) {
+        .@"enum" => std.enums.values(Value)[std.enums.values(Value).len - 1],
+        .bool => true,
+        else => 0.625,
+    };
+}
+
+test "a need is a choice of the user's that no design has a factor for, and it wins over every design and density" {
+    inline for (comptime std.enums.values(zui_design.Setting)) |setting| {
+        const name = @tagName(setting);
+        const is_name = setting == .design or setting == .density;
+        try testing.expectEqual(!is_name and !@hasField(design.Factors, name), zui_design.descriptionOf(setting).is_need);
+        if (comptime zui_design.descriptionOf(setting).is_need) {
+            const chosen = valueUnlikeTheSystems(zui_design.ValueOf(setting));
+            var choices: zui_design.Choices = .{};
+            zui_design.choose(&choices, harbor.factors, setting, chosen);
+            zui_design.choose(&choices, harbor.factors, .density, .roomy);
+            for ([_]design.Factors{ harbor.factors, pier.factors }) |factors| {
+                choices.factors = factors;
+                const preferences: zui_design.Preferences = .from(&.{}, choices);
+                try testing.expectEqual(@as(@TypeOf(@field(preferences, name)), chosen), @field(preferences, name));
+            }
+        }
+    }
+}
+
 test "every factor and need has a description, and each setting's value type is its choice's" {
     zui_design.checkDescribed(@TypeOf(zui_design.settings));
     for (std.enums.values(zui_design.Setting)) |setting| {

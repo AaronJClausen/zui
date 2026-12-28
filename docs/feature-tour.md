@@ -3384,12 +3384,15 @@ Ticking "System" beside a slider reports the system's value and disables
 the slider where it stands; unticking it gives back the value the user
 had set, which `choices.kept` holds, so saving `choices` keeps it. Offer
 one setting in a toolbar, a row on a page of your own, or a panel of
-those you list, laid out in zui's order and groups with a reset. You
-keep one `State`: each frame `follow` resolves the tokens when a choice
-or the environment changed and hands back the degree of reduced motion
-to pass on to the environment. Its words are a struct of English you
-replace a field at a time, and a panel that lists a setting twice, or
-none, fails to compile.
+those you list, laid out in zui's order with a reset, under the title of
+what each group changes: `presets`, `color_and_theme`,
+`size_spacing_and_shape`, `text_and_layout` or `motion_and_performance`,
+each also a list to give a panel. `openGroup` draws a group for rows of
+your own to follow, and `resetButton` its reset. You keep one `State`:
+each frame `follow` resolves the tokens when a choice or the environment
+changed and hands back the degree of reduced motion to pass on to the
+environment. Its words are a struct of English you replace a field at a
+time, and a panel that lists a setting twice, or none, fails to compile.
 
 `src/settings_page.zig`
 
@@ -3403,8 +3406,15 @@ pub fn declare(app: *App, ui: *Ui) void {
     if (appearance_state.follow(ui.environment()).pass_on) |change| app.next_events.append(.{ .environment = change });
     const appearance = zui_appearance.of(app.widgets);
     _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &appearance_state);
-    if (appearance.panel(ui, .of("settings.look"), zui_appearance.look, &appearance_state)) app.saveChoices(appearance_state.choices);
+    if (appearance.panel(ui, .of("settings.appearance"), zui_appearance.all, &appearance_state)) app.saveChoices(appearance_state.choices);
     if (appearance.panel(ui, .of("settings.reading"), &.{ .text_scale, .reduced_motion, .motion_style, .motion_target, .theme }, &appearance_state)) app.saveChoices(appearance_state.choices);
+
+    const text = appearance.openGroup(ui, .of("editor.text"), .text_and_layout, &appearance_state);
+    app.widgets.labeledRowWith(ui, "Line numbers", .{ .divider_above = true });
+    _ = app.widgets.toggle(ui, .of("editor.line_numbers"), "", &app.line_numbers, .{ .label = "Line numbers" });
+    ui.close();
+    text.end(ui);
+    if (text.changed) app.saveChoices(appearance_state.choices);
 }
 ```
 

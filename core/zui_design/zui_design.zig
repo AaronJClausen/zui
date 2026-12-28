@@ -162,14 +162,15 @@ pub const Preferences = struct {
     }
 };
 
-/// A setting a panel offers, in zui's order: the look's names, its factors,
-/// then the needs.
+/// A setting a panel offers, in zui's order: `SettingGroup`'s groups, one
+/// after another.
 pub const Setting = settings_file.Setting;
 /// The control a setting is drawn as: segmented for `few`, a dropdown for
 /// `many`, a stepped slider for `steps`, a slider for `range`, swatches
 /// for `color` and a switch for `on_off`.
 pub const SettingKind = settings_file.SettingKind;
-/// Whether a setting is of the look or a need.
+/// What a person wants to change with a setting, in the order a panel shows
+/// the groups.
 pub const SettingGroup = settings_file.SettingGroup;
 /// A setting as data: its control, its group, what it reads while it
 /// follows the system, and the settings it names.

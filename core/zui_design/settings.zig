@@ -11,28 +11,28 @@ const Environment = zui.Environment;
 pub const Setting = enum {
     design,
     density,
+    theme,
+    page,
+    accent,
+    contrast,
+    transparency,
+    color_adjustment,
     spacing,
-    text_size,
-    face,
+    pointer,
     corner_shape,
     corner_radius,
     border_width,
-    accent,
+    text_size,
+    text_scale,
+    face,
     motion_style,
     motion_target,
-    theme,
-    page,
-    contrast,
-    transparency,
-    text_scale,
-    color_adjustment,
     reduced_motion,
-    pointer,
 };
 
 pub const SettingKind = enum { few, many, steps, range, color, on_off };
 
-pub const SettingGroup = enum { look, needs };
+pub const SettingGroup = enum { presets, color_and_theme, size_spacing_and_shape, text_and_layout, motion_and_performance };
 
 pub fn SettingDescription(comptime Value: type) type {
     return struct {
@@ -41,6 +41,9 @@ pub fn SettingDescription(comptime Value: type) type {
 
         kind: SettingKind,
         group: SettingGroup,
+        /// Whether it is the user's need, which no design sets and which wins
+        /// over a design.
+        is_need: bool = false,
         /// What a null choice reads; null where the system says nothing.
         follows_system: ?*const fn (environment: *const Environment) ?Value = null,
         /// The settings this is a name for, "Custom" when they match none.
@@ -82,25 +85,25 @@ fn environmentPointer(_: *const Environment) ?design.Pointer {
 }
 
 pub const settings = .{
-    .design = SettingDescription(usize){ .kind = .many, .group = .look, .named_from = &every_factor },
-    .density = SettingDescription(design.Density){ .kind = .few, .group = .look, .named_from = &.{ .spacing, .text_size } },
-    .spacing = SettingDescription(design.Spacing){ .kind = .steps, .group = .look },
-    .text_size = SettingDescription(design.TextSize){ .kind = .steps, .group = .look },
-    .face = SettingDescription(design.Face){ .kind = .few, .group = .look },
-    .corner_shape = SettingDescription(zui.CornerShape){ .kind = .few, .group = .look },
-    .corner_radius = SettingDescription(design.CornerSize){ .kind = .steps, .group = .look },
-    .border_width = SettingDescription(design.BorderWidth){ .kind = .steps, .group = .look },
-    .accent = SettingDescription(zui.Color){ .kind = .color, .group = .look, .follows_system = &environmentAccent },
-    .motion_style = SettingDescription(design.MotionStyle){ .kind = .few, .group = .look },
-    .motion_target = SettingDescription(design.MotionTarget){ .kind = .steps, .group = .look },
-    .theme = SettingDescription(Environment.Theme){ .kind = .few, .group = .needs, .follows_system = &environmentTheme },
-    .page = SettingDescription(zui.Color){ .kind = .color, .group = .needs },
-    .contrast = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentContrast },
-    .transparency = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentTransparency },
-    .text_scale = SettingDescription(f32){ .kind = .range, .group = .needs, .follows_system = &environmentTextScale, .range = .{ 0.5, 2 } },
-    .color_adjustment = SettingDescription(zui_design.ColorAdjustment){ .kind = .many, .group = .needs },
-    .reduced_motion = SettingDescription(zui.ReducedMotion){ .kind = .many, .group = .needs, .follows_system = &environmentReducedMotion },
-    .pointer = SettingDescription(design.Pointer){ .kind = .few, .group = .needs, .follows_system = &environmentPointer },
+    .design = SettingDescription(usize){ .kind = .many, .group = .presets, .named_from = &every_factor },
+    .density = SettingDescription(design.Density){ .kind = .few, .group = .presets, .named_from = &.{ .spacing, .text_size } },
+    .theme = SettingDescription(Environment.Theme){ .kind = .few, .group = .color_and_theme, .is_need = true, .follows_system = &environmentTheme },
+    .page = SettingDescription(zui.Color){ .kind = .color, .group = .color_and_theme, .is_need = true },
+    .accent = SettingDescription(zui.Color){ .kind = .color, .group = .color_and_theme, .follows_system = &environmentAccent },
+    .contrast = SettingDescription(f32){ .kind = .range, .group = .color_and_theme, .is_need = true, .follows_system = &environmentContrast },
+    .transparency = SettingDescription(f32){ .kind = .range, .group = .color_and_theme, .is_need = true, .follows_system = &environmentTransparency },
+    .color_adjustment = SettingDescription(zui_design.ColorAdjustment){ .kind = .many, .group = .color_and_theme, .is_need = true },
+    .spacing = SettingDescription(design.Spacing){ .kind = .steps, .group = .size_spacing_and_shape },
+    .pointer = SettingDescription(design.Pointer){ .kind = .few, .group = .size_spacing_and_shape, .is_need = true, .follows_system = &environmentPointer },
+    .corner_shape = SettingDescription(zui.CornerShape){ .kind = .few, .group = .size_spacing_and_shape },
+    .corner_radius = SettingDescription(design.CornerSize){ .kind = .steps, .group = .size_spacing_and_shape },
+    .border_width = SettingDescription(design.BorderWidth){ .kind = .steps, .group = .size_spacing_and_shape },
+    .text_size = SettingDescription(design.TextSize){ .kind = .steps, .group = .text_and_layout },
+    .text_scale = SettingDescription(f32){ .kind = .range, .group = .text_and_layout, .is_need = true, .follows_system = &environmentTextScale, .range = .{ 0.5, 2 } },
+    .face = SettingDescription(design.Face){ .kind = .few, .group = .text_and_layout },
+    .motion_style = SettingDescription(design.MotionStyle){ .kind = .few, .group = .motion_and_performance },
+    .motion_target = SettingDescription(design.MotionTarget){ .kind = .steps, .group = .motion_and_performance },
+    .reduced_motion = SettingDescription(zui.ReducedMotion){ .kind = .many, .group = .motion_and_performance, .is_need = true, .follows_system = &environmentReducedMotion },
 };
 
 comptime {

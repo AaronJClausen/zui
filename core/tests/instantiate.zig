@@ -731,8 +731,13 @@ export fn zuiCheckAppearance(ui: *Ui) usize {
     }
     if (appearance.row(ui, .of("appearance.row"), .theme, &check_appearance)) changes += 1;
     if (appearance.panel(ui, .of("appearance.all"), zui_appearance.all, &check_appearance)) changes += 1;
-    if (appearance.panel(ui, .of("appearance.look"), zui_appearance.look, &check_appearance)) changes += 1;
-    if (appearance.panel(ui, .of("appearance.needs"), zui_appearance.needs, &check_appearance)) changes += 1;
+    inline for (.{ zui_appearance.presets, zui_appearance.color_and_theme, zui_appearance.size_spacing_and_shape, zui_appearance.text_and_layout, zui_appearance.motion_and_performance }, 0..) |group_settings, index| {
+        if (appearance.panel(ui, zui.Id.of("appearance.group").indexedChild("panel", index), group_settings, &check_appearance)) changes += 1;
+    }
+    const opened = appearance.openGroup(ui, .of("appearance.opened"), .text_and_layout, &check_appearance);
+    opened.end(ui);
+    if (opened.changed) changes += 1;
+    if (appearance.resetButton(ui, .of("appearance.opened"), zui_appearance.text_and_layout, &check_appearance)) changes += 1;
     check_appearance.chooseDesign(0);
     check_appearance.write(.spacing, .compact);
     const with_roles = zui_appearance.of(zui_widgets.Widgets(Ui, zui_widgets.DesignSkinWith(Ui, CheckRoles)){ .skin = .{ .tokens = &check_appearance_with_roles.tokens } });

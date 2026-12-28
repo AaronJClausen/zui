@@ -6,7 +6,7 @@ const Ui = @import("../ui.zig").Ui;
 pub const Screen = struct {
     pub const title = "Settings";
 
-    const offered: []const zui_design.Setting = &.{ .theme, .density, .contrast, .text_scale, .reduced_motion };
+    const offered: []const zui_design.Setting = &.{ .density, .theme, .contrast, .text_scale, .reduced_motion };
 
     pub fn declare(_: *Screen, ui: *Ui, kit: Kit) void {
         const page = kit.page(ui, .of("settings"), title);

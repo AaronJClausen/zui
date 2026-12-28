@@ -41,6 +41,11 @@ every text size and every space, and keeps text legible in each.
 | type scale | `type.ratio`, `type.body_size` |
 | fonts | `load`, from `zui_fonts` or your own file with its licence |
 
+Your user can change the `factors` too, and choose needs no design sets,
+such as theme, contrast, text scale and reduced motion, which win over
+it: offer them with `zui_appearance`, whose groups say what each setting
+changes ([widgets.md](widgets.md)).
+
 `zui_themes` holds whole designs to start from (`professional`,
 `tooling`, `nerdy`, `for_children` and more): in `build.zig`,
 `zui.builder.dependency("zui_themes", zui_arguments).module("zui_themes")`,

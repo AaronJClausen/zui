@@ -4,6 +4,7 @@ const messages_module = @import("../messages.zig");
 const zui_design = @import("zui_design");
 const zui_appearance = @import("zui_appearance");
 const Setting = zui_design.Setting;
+const SettingGroup = zui_design.SettingGroup;
 const screenWidth = @import("../tour.zig").screenWidth;
 
 const section_list_width = 220;
@@ -11,6 +12,7 @@ const section_gap = 16;
 const zoom_step_button_width = 28;
 const zoom_value_button_width = 56;
 const settings_slider_width = 200;
+const joined_control_width = 340;
 const profile_field_width = 240;
 const preview_emphases = [_]shared.Emphasis{ .accent, .success, .warning, .danger };
 const extra_vessels_step = 100;
@@ -34,21 +36,12 @@ pub const rules_id: shared.zui.Id = .of("settings.rules");
 pub const restart_banner_id: shared.zui.Id = .of("settings.simulation.restart");
 
 pub const appearance_id: shared.zui.Id = .of("settings.appearance");
-pub const accessibility_id: shared.zui.Id = .of("settings.accessibility");
+pub const accessibility_id = appearance_id;
+pub const appearance_settings = zui_appearance.all;
+pub const accessibility_settings: []const Setting = &.{};
 
+const scroll_id: shared.zui.Id = .of("settings.scroll");
 pub const sections_id: shared.zui.Id = .of("settings.sections");
-
-const needs_beside_look: []const Setting = &.{ .theme, .page };
-
-pub const appearance_settings: []const Setting = zui_appearance.look ++ needs_beside_look;
-
-pub const accessibility_settings: []const Setting = others: {
-    var listed: []const Setting = &.{};
-    for (zui_appearance.needs) |need| {
-        if (std.mem.indexOfScalar(Setting, needs_beside_look, need) == null) listed = listed ++ .{need};
-    }
-    break :others listed;
-};
 
 pub fn Using(comptime kit: type) type {
     const zui = kit.zui;
@@ -63,8 +56,6 @@ pub fn Using(comptime kit: type) type {
             units_and_time,
             port_rules,
             simulation,
-            performance,
-            accessibility,
             developer,
             about,
 
@@ -76,13 +67,15 @@ pub fn Using(comptime kit: type) type {
                     .units_and_time => shell.message(.settings_section_units_and_time, .{}),
                     .port_rules => shell.message(.settings_section_port_rules, .{}),
                     .simulation => shell.message(.settings_section_simulation, .{}),
-                    .performance => shell.message(.settings_section_performance, .{}),
-                    .accessibility => shell.message(.settings_section_accessibility, .{}),
                     .developer => shell.message(.settings_section_developer, .{}),
                     .about => shell.message(.settings_section_about, .{}),
                 };
             }
         };
+
+        fn groupTitle(shell: *const Shell, comptime group: SettingGroup) []const u8 {
+            return shell.message(@field(kit.Messages.Key, "settings_group_" ++ @tagName(group)), .{});
+        }
 
         const catalog_stems_unlike_setting_names = .{
             .color_adjustment = "settings_color_adjustments",
@@ -101,8 +94,9 @@ pub fn Using(comptime kit: type) type {
                 .off = shell.message(.settings_off, .{}),
                 .more_colors = shell.message(.settings_more_colors, .{}),
                 .design_own = shell.message(.settings_design_own, .{}),
-                .groups = .{ .look = shell.message(.settings_section_appearance, .{}), .needs = shell.message(.settings_section_accessibility, .{}) },
+                .reset = shell.message(.settings_reset_appearance, .{}),
             };
+            inline for (comptime std.enums.values(SettingGroup)) |group| @field(words.groups, @tagName(group)) = groupTitle(shell, group);
             inline for (comptime std.enums.values(Setting)) |setting| {
                 const name = @tagName(setting);
                 const stem = if (@hasField(@TypeOf(catalog_stems_unlike_setting_names), name)) @field(catalog_stems_unlike_setting_names, name) else "settings_" ++ name;
@@ -140,7 +134,10 @@ pub fn Using(comptime kit: type) type {
                     var selected: usize = @intFromEnum(page.section);
                     if (widgets.navigationList(ui, sections_id, &section_items, &selected, .{ .label = shell.message(.settings_sections_label, .{}) })) page.section = @enumFromInt(selected);
                 }
-                const area = widgets.scrollArea(ui, .of("settings.scroll"), .{ .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = 12, .label = page.section.title(shell) });
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 12 } });
+                defer ui.close();
+                if (page.section == .appearance) groupIndex(ui, shell);
+                const area = widgets.scrollArea(ui, scroll_id, .{ .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = 12, .label = page.section.title(shell) });
                 defer area.end(ui);
                 const changed = switch (page.section) {
                     .profile => profile(ui, shell, &tour.settings.profile),
@@ -149,8 +146,6 @@ pub fn Using(comptime kit: type) type {
                     .units_and_time => unitsAndTime(ui, shell, &tour.settings.units),
                     .port_rules => portRules(page, ui, shell),
                     .simulation => simulation(ui, shell, tour),
-                    .performance => performance(ui, shell, tour),
-                    .accessibility => accessibility(ui, shell),
                     .developer => developer(ui, shell, tour),
                     .about => about(ui, shell, tour),
                 };
@@ -159,35 +154,86 @@ pub fn Using(comptime kit: type) type {
         };
 
         fn controlColumn(ui: *Ui, shell: *const Shell, id: zui.Id) kit.Widgets.ControlColumn {
-            const widgets = shell.widgets;
-            const group_padding = widgets.style(ui, .group_box_body, .idle).padding.total(.x);
+            return shell.widgets.controlColumnWith(ui, id, .{ .width = rowWidth(ui, shell) });
+        }
+
+        fn rowWidth(ui: *Ui, shell: *const Shell) f32 {
+            const group_padding = shell.widgets.style(ui, .group_box_body, .idle).padding.total(.x);
             const page_width = screenWidth(ui) - section_list_width - section_gap;
-            return widgets.controlColumnWith(ui, id, .{ .width = page_width - shell.scrollStripRoom(ui) - group_padding });
+            return page_width - shell.scrollStripRoom(ui) - group_padding;
+        }
+
+        /// The tour's own rows in an open group, laid out as the group's:
+        /// beside their labels, or under them all in a narrow window.
+        const JoinedRows = struct {
+            shell: *const Shell,
+            room: f32,
+            control_below: bool,
+
+            fn in(ui: *Ui, shell: *const Shell) JoinedRows {
+                const width = rowWidth(ui, shell);
+                const label = shell.widgets.style(ui, .row_label, .idle);
+                const beside = width - label.size[0] - label.gap;
+                const control_below = beside < joined_control_width;
+                return .{ .shell = shell, .room = if (control_below) width else beside, .control_below = control_below };
+            }
+
+            fn open(rows: JoinedRows, ui: *Ui, label: []const u8, description: []const u8) void {
+                rows.shell.widgets.labeledRowWith(ui, label, .{ .description = description, .divider_above = true, .control_below = rows.control_below });
+            }
+        };
+
+        /// Stays above the scrolled groups; each button brings its group to the
+        /// top.
+        fn groupIndex(ui: *Ui, shell: *const Shell) void {
+            const index_id = appearance_id.child("index");
+            ui.open(.{ .id = index_id, .semantics = .{ .role = .group, .label = shell.message(.settings_groups_label, .{}) }, .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 4 } });
+            defer ui.close();
+            ui.wrapChildren();
+            const groups = comptime std.enums.values(SettingGroup);
+            inline for (groups) |group| {
+                if (shell.widgets.button(ui, index_id.child(@tagName(group)), groupTitle(shell, group), .{ .variant = .tertiary, .size = .small })) {
+                    const first = ui.rectOf(appearance_id.child(@tagName(groups[0])));
+                    const chosen = ui.rectOf(appearance_id.child(@tagName(group)));
+                    if (first != null and chosen != null) {
+                        ui.setScrollOffset(scroll_id, .{ 0, chosen.?.y - first.?.y });
+                        ui.requestFrame();
+                    }
+                }
+            }
         }
 
         fn appearance(ui: *Ui, shell: *const Shell, tour: anytype) bool {
-            const widgets = shell.widgets;
-            var words = appearanceWords(shell);
-            words.groups.needs = shell.message(.settings_light_or_dark, .{});
-            words.reset = shell.message(.settings_reset_appearance, .{});
-            shell.appearance.words = words;
-            var changed = zui_appearance.of(widgets).panel(ui, appearance_id, appearance_settings, shell.appearance);
+            shell.appearance.words = appearanceWords(shell);
+            const settings = zui_appearance.of(shell.widgets);
+            var changed = false;
+            inline for (comptime std.enums.values(SettingGroup)) |group| {
+                const opened = settings.openGroup(ui, appearance_id, group, shell.appearance);
+                defer opened.end(ui);
+                const own_changed = switch (group) {
+                    .text_and_layout => directionAndZoom(ui, shell, tour),
+                    .motion_and_performance => performance(ui, shell, tour),
+                    else => false,
+                };
+                if (opened.changed or own_changed) changed = true;
+            }
+            if (settings.resetButton(ui, appearance_id, zui_appearance.all, shell.appearance)) changed = true;
+            preview(ui, shell);
+            return changed;
+        }
 
-            const group = widgets.groupBox(ui, .of("settings.display"), shell.message(.settings_display, .{}), .{ .description = shell.message(.settings_display_description, .{}) });
-            const column = controlColumn(ui, shell, .of("settings.display.controls"));
+        fn directionAndZoom(ui: *Ui, shell: *const Shell, tour: anytype) bool {
+            const widgets = shell.widgets;
+            const rows: JoinedRows = .in(ui, shell);
             var direction = tour.layoutDirection();
-            column.row(ui, shell.message(.settings_layout_direction, .{}), .{ .description = shell.message(.settings_layout_direction_description, .{}) });
-            if (widgets.choice(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", ""), .room = column.room })) {
+            rows.open(ui, shell.message(.settings_layout_direction, .{}), shell.message(.settings_layout_direction_description, .{}));
+            if (widgets.choice(ui, .of("settings.direction"), &direction, .{ .label = shell.message(.settings_layout_direction, .{}), .labels = shell.tagLabels(@TypeOf(direction), "settings_direction_", ""), .room = rows.room })) {
                 tour.settings.layout_direction = direction;
                 shell.changeEnvironment(.{ .direction = direction });
             }
-            column.endRow(ui);
+            ui.close();
 
-            column.row(ui, shell.message(.settings_map_rendering, .{}), .{ .description = shell.message(.settings_map_rendering_description, .{}), .divider_above = true });
-            changed = widgets.choice(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}), .labels = shell.tagLabels(@TypeOf(tour.screens.harbour_map.rendering), "settings_map_rendering_", ""), .room = column.room }) or changed;
-            column.endRow(ui);
-
-            column.row(ui, shell.message(.settings_zoom, .{}), .{ .description = shell.message(.settings_zoom_description, .{}), .divider_above = true });
+            rows.open(ui, shell.message(.settings_zoom, .{}), shell.message(.settings_zoom_description, .{}));
             {
                 ui.open(.{ .layout = .{ .child_gap = 4, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
@@ -197,10 +243,32 @@ pub fn Using(comptime kit: type) type {
                 if (widgets.button(ui, .of("settings.zoom_reset"), std.fmt.bufPrint(&zoom_bytes, "{d:.0}%", .{tour.zoom * 100}) catch shell.message(.settings_zoom, .{}), .{ .variant = .secondary, .size = .small, .width = .fixed(zoom_value_button_width) })) tour.setZoom(1);
                 if (widgets.button(ui, .of("settings.zoom_in"), "+", .{ .variant = .secondary, .size = .small, .width = step_width })) tour.setZoom(tour.zoom + 0.1);
             }
-            column.endRow(ui);
-            group.end(ui);
+            ui.close();
+            return false;
+        }
 
-            preview(ui, shell);
+        fn performance(ui: *Ui, shell: *const Shell, tour: anytype) bool {
+            const widgets = shell.widgets;
+            const rows: JoinedRows = .in(ui, shell);
+            var changed = false;
+            rows.open(ui, shell.message(.settings_map_rendering, .{}), shell.message(.settings_map_rendering_description, .{}));
+            changed = widgets.choice(ui, map_rendering_id, &tour.screens.harbour_map.rendering, .{ .label = shell.message(.settings_map_rendering, .{}), .labels = shell.tagLabels(@TypeOf(tour.screens.harbour_map.rendering), "settings_map_rendering_", ""), .room = rows.room }) or changed;
+            ui.close();
+            rows.open(ui, shell.message(.settings_readout, .{}), shell.message(.settings_readout_description, .{}));
+            changed = widgets.choice(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = shell.message(.settings_readout, .{}), .labels = shell.tagLabels(@TypeOf(tour.settings.performance_readout), "settings_readout_", ""), .room = rows.room }) or changed;
+            ui.close();
+            rows.open(ui, shell.message(.live_mode, .{}), shell.message(.settings_live_mode_description, .{}));
+            changed = widgets.toggle(ui, .of("settings.live"), "", &tour.live, .{ .label = shell.message(.live_mode, .{}) }) or changed;
+            ui.close();
+            rows.open(ui, shell.message(.settings_refresh_each_second, .{}), shell.message(.settings_refresh_each_second_description, .{}));
+            changed = widgets.toggle(ui, .of("settings.heartbeat"), "", &tour.heartbeat, .{ .label = shell.message(.settings_refresh_each_second, .{}) }) or changed;
+            ui.close();
+            rows.open(ui, shell.message(.performance_panel, .{}), shell.message(.settings_performance_description, .{}));
+            if (widgets.button(ui, .of("settings.open_performance"), shell.message(.settings_open_performance, .{}), .{ .variant = .secondary, .size = .small })) {
+                tour.performance_open = true;
+                changed = true;
+            }
+            ui.close();
             return changed;
         }
 
@@ -451,37 +519,6 @@ pub fn Using(comptime kit: type) type {
             if (!column.widgets.choiceIndex(ui, .of("settings.units." ++ id_name), &selected, labels, .{ .label = name, .room = column.room })) return false;
             value.* = @enumFromInt(selected);
             return true;
-        }
-
-        fn performance(ui: *Ui, shell: *const Shell, tour: anytype) bool {
-            const widgets = shell.widgets;
-            var changed = false;
-            const group = widgets.groupBox(ui, .of("settings.performance"), shell.message(.settings_section_performance, .{}), .{ .description = shell.message(.settings_performance_description, .{}) });
-            const column = controlColumn(ui, shell, .of("settings.performance.controls"));
-            column.row(ui, shell.message(.settings_readout, .{}), .{ .description = shell.message(.settings_readout_description, .{}) });
-            changed = widgets.choice(ui, .of("settings.readout"), &tour.settings.performance_readout, .{ .label = shell.message(.settings_readout, .{}), .labels = shell.tagLabels(@TypeOf(tour.settings.performance_readout), "settings_readout_", ""), .room = column.room }) or changed;
-            column.endRow(ui);
-            column.row(ui, shell.message(.live_mode, .{}), .{ .description = shell.message(.settings_live_mode_description, .{}), .divider_above = true });
-            changed = widgets.toggle(ui, .of("settings.live"), "", &tour.live, .{ .label = shell.message(.live_mode, .{}) }) or changed;
-            column.endRow(ui);
-            column.row(ui, shell.message(.settings_refresh_each_second, .{}), .{ .description = shell.message(.settings_refresh_each_second_description, .{}), .divider_above = true });
-            changed = widgets.toggle(ui, .of("settings.heartbeat"), "", &tour.heartbeat, .{ .label = shell.message(.settings_refresh_each_second, .{}) }) or changed;
-            column.endRow(ui);
-            column.row(ui, "", .{ .divider_above = true });
-            if (widgets.button(ui, .of("settings.open_performance"), shell.message(.settings_open_performance, .{}), .{ .variant = .secondary, .size = .small })) {
-                tour.performance_open = true;
-                changed = true;
-            }
-            column.endRow(ui);
-            group.end(ui);
-            return changed;
-        }
-
-        fn accessibility(ui: *Ui, shell: *const Shell) bool {
-            var words = appearanceWords(shell);
-            words.reset = shell.message(.settings_reset_accessibility, .{});
-            shell.appearance.words = words;
-            return zui_appearance.of(shell.widgets).panel(ui, accessibility_id, accessibility_settings, shell.appearance);
         }
 
         fn developer(ui: *Ui, shell: *const Shell, tour: anytype) bool {

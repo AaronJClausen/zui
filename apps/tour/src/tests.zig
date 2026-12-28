@@ -898,8 +898,8 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try driven.press(&.{.left});
     try testing.expectEqual(@as(u16, 75), app.port_feed.conditions.traffic_percent);
 
-    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 5), most));
-    try driven.press(&.{.down});
+    app.openSettings(.appearance);
+    try driven.frames(2);
     try testing.expect(try driven.tabReaches(zui.Id.of("settings.readout").indexedChild("segment", 1), most));
     try driven.press(&.{.left}); // the direction step above left the page right to left
     try testing.expectEqual(tour.PerformanceReadout.status_bar_and_strip, app.settings.performance_readout);
@@ -913,11 +913,9 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try driven.press(&.{.enter});
     try testing.expect(app.performance_open);
 
-    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 6), most));
-    try driven.press(&.{.down});
-    try testing.expectEqual(.accessibility, app.screens.settings.section);
-
-    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 7), most));
+    app.openSettings(.simulation);
+    try driven.frames(2);
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 5), most));
     try driven.press(&.{.down});
     try testing.expect(try driven.tabReaches(.of("settings.zui_debug"), most));
     try driven.press(&.{.space});
@@ -936,7 +934,7 @@ test "every setting of the Settings page is reached and changed by keyboard" {
     try driven.press(&.{.enter});
     try testing.expect(!app.settings.stress.active());
 
-    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 8), most));
+    try testing.expect(try driven.tabReaches(sections.indexedChild("item", 6), most));
     try driven.press(&.{.down});
     try testing.expect(try driven.tabReaches(.of("settings.about.zui"), most));
     try driven.press(&.{.enter});
@@ -1017,9 +1015,9 @@ test "a degree of reduced motion the user chooses holds through the system's cha
     const app = driven.tour;
     try driven.frames(2);
     try driven.chord(.comma);
-    app.screens.settings.section = .accessibility;
+    app.screens.settings.section = .appearance;
     try driven.frames(2);
-    const reduced_motion = tour.settings_accessibility_id.child("reduced_motion");
+    const reduced_motion = tour.settings_appearance_id.child("reduced_motion");
     try testing.expect(try driven.tabReaches(reduced_motion, 60));
     inline for (0..2) |_| try driven.press(&.{.down});
     try testing.expectEqual(@as(?zui.ReducedMotion, .some), app.appearance.choices.reduced_motion);
@@ -1039,12 +1037,15 @@ test "a degree of reduced motion the user chooses holds through the system's cha
     try testing.expectEqual(zui.ReducedMotion.none, app.appearance.preferences.?.reduced_motion);
 }
 
+const window_as_tall_as_appearance: [2]f32 = .{ 1440, 4000 };
+
 test "Appearance offers the motion style and the animation speed, and a bouncy style loosens the springs" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var driven: Driven(kit) = .{};
     try driven.init();
     defer driven.deinit();
     const app = driven.tour;
+    driven.driver.viewport = window_as_tall_as_appearance;
     try driven.chord(.comma);
     app.screens.settings.section = .appearance;
     try driven.frames(2);
@@ -1066,17 +1067,18 @@ test "Color adjustments and the contrast dial are changed by keyboard, in pixels
         try driven.init();
         defer driven.deinit();
         const app = driven.tour;
+        driven.driver.viewport = window_as_tall_as_appearance;
         try driven.chord(.comma);
-        app.screens.settings.section = .accessibility;
+        app.screens.settings.section = .appearance;
         try driven.frames(2);
-        const accessibility = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
-        try testing.expect(textOf(accessibility, "Contrast"));
-        try testing.expect(textOf(accessibility, "Color adjustments"));
-        try testing.expect(textStartingWith(accessibility, "Hold the colors") != null);
-        try testing.expect(!textOf(accessibility, "Color vision"));
+        const page = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
+        try testing.expect(textOf(page, "Contrast"));
+        try testing.expect(textOf(page, "Color adjustments"));
+        try testing.expect(textStartingWith(page, "Hold the colors") != null);
+        try testing.expect(!textOf(page, "Color vision"));
 
-        const contrast = tour.settings_accessibility_id.child("contrast");
-        try testing.expect(try driven.tabReaches(contrast.child("system"), 60));
+        const contrast = tour.settings_appearance_id.child("contrast");
+        try testing.expect(try driven.tabReaches(contrast.child("system"), 150));
         try driven.press(&.{.space});
         try testing.expectEqual(@as(?f32, 0), app.appearance.choices.contrast);
         try testing.expect(try driven.tabReaches(contrast, 2));
@@ -1084,12 +1086,12 @@ test "Color adjustments and the contrast dial are changed by keyboard, in pixels
         const turned_up = app.appearance.choices.contrast.?;
         try testing.expect(turned_up > 0 and turned_up < 0.1);
         try testing.expectEqual(turned_up, app.appearance.preferences.?.contrast);
-        try testing.expect(try driven.tabReaches(contrast.child("system"), 60));
+        try testing.expect(try driven.tabReaches(contrast.child("system"), 150));
         try driven.press(&.{.space});
         try testing.expectEqual(@as(?f32, null), app.appearance.choices.contrast);
         try testing.expectEqual(@as(?f32, turned_up), app.appearance.choices.kept.contrast);
 
-        try testing.expect(try driven.tabReaches(tour.settings_accessibility_id.child("color_adjustment"), 60));
+        try testing.expect(try driven.tabReaches(tour.settings_appearance_id.child("color_adjustment"), 150));
         inline for (.{ .red_green_protan, .red_green_deutan, .blue_yellow, .monochrome }, .{ "Red–green (protan)", "Red–green (deutan)", "Blue–yellow (tritan)", "Monochrome" }) |expected, label| {
             try driven.press(&.{.down});
             try testing.expectEqual(@as(zui_design.ColorAdjustment, expected), app.appearance.choices.color_adjustment);
@@ -1108,6 +1110,7 @@ test "every preference the system reports offers the system's first, saying what
     try driven.init();
     defer driven.deinit();
     const app = driven.tour;
+    driven.driver.viewport = window_as_tall_as_appearance;
     _ = try driven.systemReports(&.{ .{ .theme = .dark }, .{ .contrast = .high }, .{ .text_scale = 1.25 }, .{ .reduced_motion = true }, .{ .reduced_transparency = true }, .{ .accent = .rgb(0x3584e4) } });
     try driven.chord(.comma);
     app.screens.settings.section = .appearance;
@@ -1115,25 +1118,17 @@ test "every preference the system reports offers the system's first, saying what
     const appearance = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
     try testing.expect(textOf(appearance, "System (#3584e4)"));
     try testing.expectEqualStrings("System (Dark)", semanticLabel(appearance, settingControl(.theme).indexedChild("segment", 0)).?);
-    app.screens.settings.section = .accessibility;
-    _ = try driven.frames(2);
-    const accessibility = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
     inline for (.{ "System (100%)", "System (0%)", "System (All)", "System (125%)", "System (Standard)" }) |expected| {
-        if (!textOf(accessibility, expected)) {
-            std.debug.print("no \"{s}\" in Accessibility\n", .{expected});
+        if (!textOf(appearance, expected)) {
+            std.debug.print("no \"{s}\" in Appearance\n", .{expected});
             return error.NoSystemOption;
         }
     }
-    try testing.expect(!textOf(accessibility, "System"));
-}
-
-fn shownInAppearance(comptime which: zui_design.Setting) bool {
-    return std.mem.indexOfScalar(zui_design.Setting, tour.settings_appearance_listed, which) != null;
+    try testing.expect(!textOf(appearance, "System"));
 }
 
 fn settingControl(comptime which: zui_design.Setting) zui.Id {
-    const panel = if (comptime shownInAppearance(which)) tour.settings_appearance_id else tour.settings_accessibility_id;
-    return panel.child(@tagName(which));
+    return tour.settings_appearance_id.child(@tagName(which));
 }
 
 fn followsSystem(comptime which: zui_design.Setting) bool {
@@ -1201,7 +1196,7 @@ test "every setting zui_design describes is reached and changed by keyboard in S
         const app = driven.tour;
         try driven.chord(.comma);
         inline for (kit.zui_appearance.all) |which| {
-            app.screens.settings.section = if (comptime shownInAppearance(which)) .appearance else .accessibility;
+            app.screens.settings.section = .appearance;
             try driven.frames(2);
             const before: Chosen = .{ .choices = app.appearance.choices, .design = app.appearance.chosen_design };
             if (!try driven.tabReaches(keyboardStartOf(which, &app.appearance), 150)) {
@@ -1245,7 +1240,7 @@ test "choosing Professional shows its factors in their rows; a corner radius the
     var frame = try driven.driver.frame(app, Tour.declare, &.{});
     try testing.expectEqualStrings("Professional", semanticNode(frame, design).?.value.text);
     const presets = tour.designs.all[professional].design.factors;
-    inline for (kit.zui_appearance.look) |which| {
+    inline for (kit.zui_appearance.all) |which| {
         const name = @tagName(which);
         if (comptime !@hasField(zui.design.Factors, name)) continue;
         const Value = zui_design.ValueOf(which);
@@ -1282,13 +1277,80 @@ test "choosing Professional shows its factors in their rows; a corner radius the
     try testing.expect(semanticNode(frame, custom_density).?.state.checked == .checked);
 }
 
-test "the Appearance section lists the look and light or dark, and Accessibility every other need, each setting once" {
-    inline for (comptime std.enums.values(zui_design.Setting)) |which| {
-        const in_appearance = std.mem.indexOfScalar(zui_design.Setting, tour.settings_appearance_listed, which) != null;
-        const in_accessibility = std.mem.indexOfScalar(zui_design.Setting, tour.settings_accessibility_listed, which) != null;
-        try testing.expect(in_appearance != in_accessibility);
-        const beside_look = which == .theme or std.mem.eql(u8, @tagName(which), "page");
-        try testing.expectEqual(zui_design.descriptionOf(which).group == .look or beside_look, in_appearance);
+test "Settings has one page of appearance: every setting and the tour's own in its group's box, and no accessibility or performance section" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    const Section = @FieldType(@FieldType(@FieldType(tour.Tour(kit), "screens"), "settings"), "section");
+    try testing.expect(!@hasField(Section, "accessibility") and !@hasField(Section, "performance"));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.tour.openSettings(.appearance);
+    const shown = harness.settledFrame(.settings, window_as_tall_as_appearance);
+    defer harness.ui.release(shown);
+    const Group = zui_design.SettingGroup;
+    const own = [_]struct { zui.Id, Group }{
+        .{ .of("settings.direction"), .text_and_layout },
+        .{ .of("settings.zoom_in"), .text_and_layout },
+        .{ .of("settings.map_rendering"), .motion_and_performance },
+        .{ .of("settings.readout"), .motion_and_performance },
+        .{ .of("settings.live"), .motion_and_performance },
+        .{ .of("settings.heartbeat"), .motion_and_performance },
+        .{ .of("settings.open_performance"), .motion_and_performance },
+    };
+    inline for (comptime std.enums.values(Group)) |group| {
+        const box = shown.rectOf(tour.settings_appearance_id.child(@tagName(group))).?;
+        inline for (kit.zui_appearance.all) |which| {
+            try testing.expectEqual(zui_design.descriptionOf(which).group == group, holds(box, shown.rectOf(settingControl(which)).?));
+        }
+        for (own) |row| try testing.expectEqual(row[1] == group, holds(box, shown.rectOf(row[0]).?));
+    }
+}
+
+test "the tour's own rows in an open group start their controls where the settings' rows do, at every scale and mirrored" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    for ([_]f32{ 1, 1.25, 1.5, 2 }) |scale| {
+        for (std.enums.values(zui.ReadingDirection)) |direction| {
+            var harness: Harness(kit) = .{ .scale = scale };
+            try harness.init();
+            defer harness.deinit();
+            harness.tour.environment_changes.push(.{ .direction = direction });
+            harness.tour.settings.layout_direction = direction;
+            harness.tour.openSettings(.appearance);
+            const shown = harness.settledFrame(.settings, window_as_tall_as_appearance);
+            defer harness.ui.release(shown);
+            const setting = shown.rectOf(settingControl(.face)).?;
+            for ([_]zui.Id{ .of("settings.direction"), .of("settings.map_rendering"), .of("settings.readout") }) |own_id| {
+                const own = shown.rectOf(own_id).?;
+                switch (direction) {
+                    .left_to_right => try testing.expectApproxEqAbs(setting.x, own.x, 0.01),
+                    .right_to_left => try testing.expectApproxEqAbs(setting.x + setting.width, own.x + own.width, 0.01),
+                }
+            }
+        }
+    }
+}
+
+fn holds(box: zui.Rect, part: zui.Rect) bool {
+    return part.y >= box.y and part.y + part.height <= box.y + box.height;
+}
+
+test "each button of the Settings page's index brings its group to the top, however far the page was scrolled, until the page ends" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var harness: Harness(kit) = .{};
+    try harness.init();
+    defer harness.deinit();
+    harness.tour.openSettings(.appearance);
+    harness.ui.release(harness.settledFrame(.settings, default_window));
+    const Group = zui_design.SettingGroup;
+    inline for (.{ Group.text_and_layout, Group.presets, Group.size_spacing_and_shape, Group.color_and_theme, Group.motion_and_performance }) |group| {
+        try harness.click(tour.settings_appearance_id.child("index").child(@tagName(group)));
+        const shown = harness.settledFrame(.settings, default_window);
+        defer harness.ui.release(shown);
+        const view = shown.rectOf(.of("settings.scroll")).?;
+        const content = shown.rectOf(zui.Id.of("settings.scroll").child("content")).?;
+        const box = shown.rectOf(tour.settings_appearance_id.child(@tagName(group))).?;
+        const at_the_end = content.y + content.height <= view.y + view.height + 1;
+        try testing.expect(@abs(box.y - view.y) <= 1 or (at_the_end and box.y >= view.y and box.y < view.y + view.height));
     }
 }
 

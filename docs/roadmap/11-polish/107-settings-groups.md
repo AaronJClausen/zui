@@ -46,15 +46,45 @@ group: planned, one page with the groups as its index.
 
 **Done when.**
 
-- [ ] a test finds every setting in exactly one group, in the order
+- [x] a test finds every setting in exactly one group, in the order
   above
-- [ ] the tour has no accessibility page, and every setting that was on
+- [x] the tour has no accessibility page, and every setting that was on
   it is found under its group
-- [ ] every group fits 360 units at text scales 1 and 2
+- [x] every group fits 360 units at text scales 1 and 2
 - [ ] the owner's look
 
 **Waits for** nothing.
 
 **Spec.** §18.3, §18.10, §19.17.
 
-**Status.** Not started.
+**Status.** Built; waiting on the owner's look.
+
+- **Built.** `SettingGroup` is the five groups, `Setting`'s order is
+  theirs (nothing saves or sends a setting as a number), and
+  `SettingDescription.is_need` says which settings are needs.
+  `zui_appearance` exports a list per group, and `look` and `needs` are
+  gone, a break: an application lists a group, `all`, or its own. The
+  words and a group's box id took the groups' names too
+  (`Words.groups.color_and_theme`, `id.child("color_and_theme")`).
+- **An application's rows in a group.** `openGroup` opens a group's box
+  with its settings' rows for the application to add to, and
+  `resetButton` is a panel's reset alone; a panel is made of both. The
+  tour needed them for its own settings to join the groups in place of
+  standing in a box beneath.
+- **A group's title wraps.** "Animation, motion and performance" is 428
+  units on one line at a text scale of 2, and `groupBox` keeps a title
+  on one line, so `zui_appearance` draws the box itself, from the same
+  parts.
+- **The tour** has one Appearance page. Its index is a row of buttons
+  above the scrolled groups, each bringing its group to the top, so it
+  stays in reach without a second list in the navigation. Map rendering,
+  which the plan did not place, went to animation, motion and
+  performance, as it trades effects for cost. The tour's rows go under
+  their labels in a narrow window, as zui's do.
+- **Tests:** the groups and their order; needs kept through every design
+  and density; the lists; the panel's boxes, titles and rows; an
+  application's rows and the reset; every group's panel in 360 units at
+  text scales 1 and 2; in the tour, each setting and each of its own
+  inside its group's box, the index, and its rows' controls in line with
+  the settings' at scales 1, 1.25, 1.5 and 2, mirrored too.
+- **Remains:** the owner's look.

@@ -7,7 +7,7 @@
 //! const followed = app_appearance.follow(ui.environment());
 //! if (followed.pass_on) |change| app.sendNextRecord(.{ .environment = change });
 //! const appearance = zui_appearance.of(widgets);
-//! if (appearance.panel(ui, .of("look"), zui_appearance.look, &app_appearance)) app.saveChoices();
+//! if (appearance.panel(ui, .of("appearance"), zui_appearance.all, &app_appearance)) app.saveChoices();
 //! _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app_appearance);
 //! ```
 
@@ -25,29 +25,12 @@ const Factors = zui.design.Factors;
 
 /// Every setting, in zui's order.
 pub const all: []const Setting = std.enums.values(Setting);
-/// The look's settings, `design` and `density` first.
-pub const look: []const Setting = &settingsIn(.look);
-/// The accessibility needs.
-pub const needs: []const Setting = &settingsIn(.needs);
-
-fn settingsIn(comptime group: SettingGroup) [countIn(group)]Setting {
-    var listed: [countIn(group)]Setting = undefined;
-    var count: usize = 0;
-    for (std.enums.values(Setting)) |setting| {
-        if (zui_design.descriptionOf(setting).group != group) continue;
-        listed[count] = setting;
-        count += 1;
-    }
-    return listed;
-}
-
-fn countIn(comptime group: SettingGroup) usize {
-    var count: usize = 0;
-    for (std.enums.values(Setting)) |setting| {
-        if (zui_design.descriptionOf(setting).group == group) count += 1;
-    }
-    return count;
-}
+/// The design and the density, names for the settings of the other groups.
+pub const presets: []const Setting = listedIn(all, .presets);
+pub const color_and_theme: []const Setting = listedIn(all, .color_and_theme);
+pub const size_spacing_and_shape: []const Setting = listedIn(all, .size_spacing_and_shape);
+pub const text_and_layout: []const Setting = listedIn(all, .text_and_layout);
+pub const motion_and_performance: []const Setting = listedIn(all, .motion_and_performance);
 
 /// The most designs a `design` dropdown lists; `State.unlisted_designs`
 /// counts those past it.
@@ -106,8 +89,11 @@ pub const SettingWords = settingWords: {
 
 /// The title of each group in a panel.
 pub const GroupWords = struct {
-    look: []const u8 = "Appearance",
-    needs: []const u8 = "Accessibility",
+    presets: []const u8 = "Presets",
+    color_and_theme: []const u8 = "Color and theme",
+    size_spacing_and_shape: []const u8 = "Size, spacing and shape",
+    text_and_layout: []const u8 = "Text and layout",
+    motion_and_performance: []const u8 = "Animation, motion and performance",
 };
 
 /// Everything the settings show in words, in English, for an application
@@ -414,11 +400,12 @@ pub fn Appearance(comptime WidgetsType: type) type {
         }
 
         /// Rows of `settings` in zui's order, grouped, with a reset button.
-        /// A row's control is `id.child("<setting>")`, the reset
-        /// `id.child("reset")`. Returns whether a choice changed.
+        /// A row's control is `id.child("<setting>")`, a group's box
+        /// `id.child("<group>")`, the reset `id.child("reset")`. Returns
+        /// whether a choice changed.
         ///
         /// ```zig
-        /// if (appearance.panel(ui, .of("look"), zui_appearance.look, &app_appearance)) app.saveChoices();
+        /// if (appearance.panel(ui, .of("colors"), zui_appearance.color_and_theme, &app_appearance)) app.saveChoices();
         /// if (appearance.panel(ui, .of("toolbar"), &.{ .theme, .density }, &app_appearance)) app.saveChoices();
         /// ```
         pub fn panel(self: Self, ui: *Ui, id: zui.Id, comptime settings: []const Setting, state: anytype) bool {
@@ -428,28 +415,95 @@ pub fn Appearance(comptime WidgetsType: type) type {
             inline for (comptime std.enums.values(SettingGroup)) |group| {
                 const in_group = comptime listedIn(settings, group);
                 if (in_group.len != 0) {
-                    const group_id = id.child(@tagName(group));
-                    const box = self.widgets.groupBox(ui, group_id, @field(state.words.groups, @tagName(group)), .{});
-                    const rows_id = group_id.child("rows");
-                    const room = if (ui.rectOf(rows_id)) |rect| rect.width else null;
-                    ui.open(.{ .id = rows_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .percent(1) }, .child_gap = self.widgets.style(ui, .group_box_body, .idle).gap } });
-                    inline for (in_group, 0..) |which, index| {
-                        if (self.rowWith(ui, id.child(@tagName(which)), which, state, index != 0, room)) changed = true;
-                    }
-                    ui.close();
-                    box.end(ui);
+                    const opened = self.openGroupOf(ui, id, group, in_group, state);
+                    if (opened.changed) changed = true;
+                    opened.end(ui);
                 }
             }
+            if (self.resetButton(ui, id, settings, state)) changed = true;
+            ui.close();
+            return changed;
+        }
+
+        /// What `openGroup` opened, which `end` closes.
+        pub const OpenGroup = struct {
+            /// Whether a choice changed.
+            changed: bool,
+
+            pub fn end(_: OpenGroup, ui: *Ui) void {
+                ui.close();
+                ui.close();
+                ui.close();
+            }
+        };
+
+        /// Opens a group's titled box with a row of each of its settings, their
+        /// ids as in `panel`; declare rows of the application's own, then call
+        /// `end`:
+        ///
+        /// ```zig
+        /// const text = appearance.openGroup(ui, .of("appearance"), .text_and_layout, &app_appearance);
+        /// widgets.labeledRowWith(ui, "Line numbers", .{ .divider_above = true });
+        /// _ = widgets.toggle(ui, .of("line_numbers"), "", &app.line_numbers, .{ .label = "Line numbers" });
+        /// ui.close();
+        /// text.end(ui);
+        /// if (text.changed) app.saveChoices();
+        /// ```
+        pub fn openGroup(self: Self, ui: *Ui, id: zui.Id, comptime group: SettingGroup, state: anytype) OpenGroup {
+            return self.openGroupOf(ui, id, group, comptime settingsIn(group), state);
+        }
+
+        fn openGroupOf(self: Self, ui: *Ui, id: zui.Id, comptime group: SettingGroup, comptime settings: []const Setting, state: anytype) OpenGroup {
+            const group_id = id.child(@tagName(group));
+            self.openBoxWithWrappedTitle(ui, group_id, @field(state.words.groups, @tagName(group)));
+            const rows_id = group_id.child("rows");
+            const room = if (ui.rectOf(rows_id)) |rect| rect.width else null;
+            ui.open(.{ .id = rows_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .percent(1) }, .child_gap = self.widgets.style(ui, .group_box_body, .idle).gap } });
+            var changed = false;
+            inline for (settings, 0..) |which, index| {
+                if (self.rowWith(ui, id.child(@tagName(which)), which, state, index != 0, room)) changed = true;
+            }
+            return .{ .changed = changed };
+        }
+
+        /// `zui_widgets`' group box, whose title takes one line however narrow
+        /// the window, with a title that wraps.
+        fn openBoxWithWrappedTitle(self: Self, ui: *Ui, id: zui.Id, title: []const u8) void {
+            const title_look = self.widgets.style(ui, .group_box_title, .idle);
+            const body = self.widgets.style(ui, .group_box_body, .idle);
+            ui.open(.{
+                .id = id,
+                .semantics = .{ .role = .group, .label = title },
+                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } },
+            });
+            var title_padding = title_look.padding;
+            title_padding.bottom = title_look.gap;
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = title_padding } });
+            ui.text(title, title_look.text);
+            ui.close();
+            const effects: Ui.Effects = .{ .shadow = body.shadow };
+            ui.open(.{
+                .decoration = zui_widgets.decorationOf(Ui, body, false),
+                .effects = if (body.shadow != null) &effects else null,
+                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .padding = body.padding, .child_gap = body.gap },
+            });
+        }
+
+        /// The button `id.child("reset")`, which writes each of `settings`
+        /// back as `State.reset` does, disabled while that changes nothing;
+        /// `panel` ends with one. Returns whether it was pressed.
+        ///
+        /// ```zig
+        /// if (appearance.resetButton(ui, .of("appearance"), zui_appearance.all, &app_appearance)) app.saveChoices();
+        /// ```
+        pub fn resetButton(self: Self, ui: *Ui, id: zui.Id, comptime settings: []const Setting, state: anytype) bool {
             const before_reset = state.choices;
             inline for (settings) |which| state.reset(which);
             const at_reset = std.meta.eql(before_reset, state.choices);
             state.choices = before_reset;
-            if (self.widgets.button(ui, id.child("reset"), state.words.reset, .{ .variant = .secondary, .size = .small, .disabled = at_reset })) {
-                inline for (settings) |which| state.reset(which);
-                changed = true;
-            }
-            ui.close();
-            return changed;
+            if (!self.widgets.button(ui, id.child("reset"), state.words.reset, .{ .variant = .secondary, .size = .small, .disabled = at_reset })) return false;
+            inline for (settings) |which| state.reset(which);
+            return true;
         }
 
         fn few(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, compact_room: ?f32) bool {
@@ -809,6 +863,16 @@ fn listedIn(comptime settings: []const Setting, comptime group: SettingGroup) []
     }
 }
 
+fn settingsIn(comptime group: SettingGroup) []const Setting {
+    return switch (group) {
+        .presets => presets,
+        .color_and_theme => color_and_theme,
+        .size_spacing_and_shape => size_spacing_and_shape,
+        .text_and_layout => text_and_layout,
+        .motion_and_performance => motion_and_performance,
+    };
+}
+
 fn followsSystem(comptime which: Setting) bool {
     return zui_design.descriptionOf(which).follows_system != null;
 }
@@ -1001,15 +1065,17 @@ pub const previews = struct {
         pub const Content = struct { group: SettingGroup };
 
         pub const zuiPreviews = .{
-            .look = Content{ .group = .look },
-            .needs = Content{ .group = .needs },
+            .presets = Content{ .group = .presets },
+            .color_and_theme = Content{ .group = .color_and_theme },
+            .size_spacing_and_shape = Content{ .group = .size_spacing_and_shape },
+            .text_and_layout = Content{ .group = .text_and_layout },
+            .motion_and_performance = Content{ .group = .motion_and_performance },
         };
 
         pub fn declare(widgets: anytype, ui: anytype, content: Content) void {
             var state = previewState(@TypeOf(ui));
             switch (content.group) {
-                .look => _ = of(widgets).panel(ui, .of("preview.appearance.look"), look, &state),
-                .needs => _ = of(widgets).panel(ui, .of("preview.appearance.needs"), needs, &state),
+                inline else => |group| _ = of(widgets).panel(ui, .of("preview.appearance.panel"), comptime settingsIn(group), &state),
             }
         }
     };

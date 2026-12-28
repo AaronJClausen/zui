@@ -526,10 +526,82 @@ test "a panel of three settings declares those three and no other, in zui's orde
         const is_listed = std.mem.indexOfScalar(Setting, &listed, which) != null;
         try testing.expectEqual(is_listed, frame.rectOf(settingId(which)) != null);
     }
-    try testing.expect(frame.rectOf(settingId(.spacing)).?.y < frame.rectOf(settingId(.accent)).?.y);
-    try testing.expect(frame.rectOf(settingId(.accent)).?.y < frame.rectOf(settingId(.theme)).?.y);
-    try testing.expectEqualStrings("Appearance", (try nodeOf(frame, panel_id.child("look"))).label);
-    try testing.expectEqualStrings("Accessibility", (try nodeOf(frame, panel_id.child("needs"))).label);
+    try testing.expect(frame.rectOf(settingId(.theme)).?.y < frame.rectOf(settingId(.accent)).?.y);
+    try testing.expect(frame.rectOf(settingId(.accent)).?.y < frame.rectOf(settingId(.spacing)).?.y);
+    try testing.expectEqualStrings("Color and theme", (try nodeOf(frame, panel_id.child("color_and_theme"))).label);
+    try testing.expectEqualStrings("Size, spacing and shape", (try nodeOf(frame, panel_id.child("size_spacing_and_shape"))).label);
+    try testing.expectError(error.NotListed, nodeOf(frame, panel_id.child("text_and_layout")));
+}
+
+test "a panel of every setting draws the five groups in order, each setting inside its group's box" {
+    const Everything = App(.panel, zui_appearance.all);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    fixture.driver.viewport = .{ 960, 3000 };
+    var app: Everything = .{};
+    const frame = try settleFrames(&fixture, &app, Everything.declare, &.{});
+    const titles = [_][]const u8{ "Presets", "Color and theme", "Size, spacing and shape", "Text and layout", "Animation, motion and performance" };
+    var above: f32 = 0;
+    inline for (comptime std.enums.values(zui_design.SettingGroup), titles) |group, title| {
+        const group_id = panel_id.child(@tagName(group));
+        const box = frame.rectOf(group_id).?;
+        try testing.expectEqualStrings(title, (try nodeOf(frame, group_id)).label);
+        try testing.expect(box.y >= above);
+        above = box.y + box.height;
+        inline for (zui_appearance.all) |which| {
+            const row = frame.rectOf(settingId(which).child("row")).?;
+            const inside = row.y >= box.y and row.y + row.height <= box.y + box.height;
+            try testing.expectEqual(zui_design.descriptionOf(which).group == group, inside);
+        }
+    }
+}
+
+test "rows an application declares in an open group sit in its box under the settings, and a reset takes the settings back" {
+    const Editor = struct {
+        const line_numbers: zui.Id = .of("line_numbers");
+
+        state: AppearanceState = .{ .designs = &offered_designs },
+        line_numbers_shown: bool = false,
+        changes: usize = 0,
+
+        fn declare(app: *@This(), ui: *Ui) void {
+            _ = app.state.follow(ui.environment());
+            const widgets: Widgets = .{ .skin = .{ .tokens = &app.state.tokens } };
+            const appearance = zui_appearance.of(widgets);
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both } });
+            defer ui.close();
+            const text = appearance.openGroup(ui, panel_id, .text_and_layout, &app.state);
+            widgets.labeledRowWith(ui, "Line numbers", .{ .divider_above = true });
+            _ = widgets.toggle(ui, line_numbers, "", &app.line_numbers_shown, .{ .label = "Line numbers" });
+            ui.close();
+            text.end(ui);
+            if (text.changed) app.changes += 1;
+            if (appearance.resetButton(ui, panel_id, zui_appearance.text_and_layout, &app.state)) app.changes += 1;
+        }
+    };
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var app: Editor = .{};
+    app.state.write(.text_scale, 1.25);
+    var frame = try settleFrames(&fixture, &app, Editor.declare, &.{});
+    const box = frame.rectOf(panel_id.child("text_and_layout")).?;
+    const own = frame.rectOf(Editor.line_numbers).?;
+    const last_setting = frame.rectOf(settingId(zui_appearance.text_and_layout[zui_appearance.text_and_layout.len - 1])).?;
+    try testing.expect(own.y >= last_setting.y + last_setting.height);
+    try testing.expect(own.y + own.height <= box.y + box.height);
+
+    _ = try driver.click(&app, Editor.declare, Editor.line_numbers);
+    try testing.expect(app.line_numbers_shown);
+    try testing.expectEqual(0, app.changes);
+    _ = try driver.click(&app, Editor.declare, panel_id.child("reset"));
+    try testing.expectEqual(1, app.changes);
+    try testing.expectEqual(zui_design.Choices{}, app.state.choices);
+    try testing.expect(app.line_numbers_shown);
+    frame = try driver.frame(&app, Editor.declare, &.{});
+    try testing.expect((try nodeOf(frame, panel_id.child("reset"))).state.disabled);
 }
 
 test "a panel's reset writes each listed setting back, and leaves the others" {
@@ -616,12 +688,19 @@ test "an application's words replace the English a field at a time" {
     try testing.expectEqualStrings("Sombre", (try nodeOf(frame, settingId(.theme).indexedChild("segment", 2))).label);
 }
 
-test "the lists of settings hold every setting once, the look's first" {
-    try testing.expectEqual(std.enums.values(Setting).len, zui_appearance.all.len);
-    try testing.expectEqual(zui_appearance.all.len, zui_appearance.look.len + zui_appearance.needs.len);
-    try testing.expectEqual(Setting.design, zui_appearance.look[0]);
-    try testing.expectEqual(Setting.density, zui_appearance.look[1]);
-    inline for (zui_appearance.needs) |need| try testing.expectEqual(zui_design.SettingGroup.needs, zui_design.descriptionOf(need).group);
+const group_lists = .{ zui_appearance.presets, zui_appearance.color_and_theme, zui_appearance.size_spacing_and_shape, zui_appearance.text_and_layout, zui_appearance.motion_and_performance };
+
+test "the groups' lists, one after another, are every setting in zui's order" {
+    try testing.expectEqualSlices(Setting, std.enums.values(Setting), zui_appearance.all);
+    var position: usize = 0;
+    inline for (group_lists, comptime std.enums.values(zui_design.SettingGroup)) |settings, group| {
+        inline for (settings) |which| {
+            try testing.expectEqual(which, zui_appearance.all[position]);
+            try testing.expectEqual(group, zui_design.descriptionOf(which).group);
+            position += 1;
+        }
+    }
+    try testing.expectEqual(zui_appearance.all.len, position);
 }
 
 const page_room = 16;
@@ -689,17 +768,15 @@ test "every appearance component audits clean in every scheme" {
 const narrow_window_width = 360;
 const frames_to_settle = 6;
 
-fn expectPanelFitsNarrowWindow(text_scale: f32) !void {
-    const Everything = App(.panel, zui_appearance.all);
+fn expectPanelFitsNarrowWindow(comptime settings: []const Setting, text_scale: f32) !void {
+    const Panel = App(.panel, settings);
     var fixture: Fixture = .{};
     try fixture.init();
     defer fixture.deinit();
-    var app: Everything = .{};
+    var app: Panel = .{};
     app.state.design_labels = &.{ "zui", "Compact" };
     fixture.driver.viewport = .{ narrow_window_width, 4000 };
-    _ = try fixture.driver.frame(&app, Everything.declare, &.{.{ .environment = .{ .text_scale = text_scale } }});
-    var frame = try fixture.driver.frame(&app, Everything.declare, &.{});
-    for (0..frames_to_settle) |_| frame = try fixture.driver.frame(&app, Everything.declare, &.{});
+    const frame = try settleFrames(&fixture, &app, Panel.declare, &.{.{ .environment = .{ .text_scale = text_scale } }});
     var sideways: usize = 0;
     for (0..frame.elementCount()) |index| {
         const rect = frame.inspect(@intCast(index)).rect;
@@ -716,9 +793,10 @@ fn expectPanelFitsNarrowWindow(text_scale: f32) !void {
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
 }
 
-test "a panel of every setting fits a window 360 units wide at text scales of 1 and 2" {
-    try expectPanelFitsNarrowWindow(1);
-    try expectPanelFitsNarrowWindow(2);
+test "a panel of every setting, and of each group, fits a window 360 units wide at text scales of 1 and 2" {
+    inline for (.{zui_appearance.all} ++ group_lists) |settings| {
+        for ([_]f32{ 1, 2 }) |text_scale| try expectPanelFitsNarrowWindow(settings, text_scale);
+    }
 }
 
 test "a panel's reset makes a need follow the system and forgets the value the user had set" {

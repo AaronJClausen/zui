@@ -68,10 +68,9 @@ material the system already tints to the theme shown, which
 and the desktop's colors show plainly. Over any other, such as a desktop
 only blurred, or Mica in the system's theme while the user chose the
 other, it is 92% in light and 72% in dark. Either keeps every page's
-text legible over all the material may come to. *Settings ›
-Accessibility › Transparency* at its opaque end, or high contrast, hides
-the material, and every other host draws the tour as it does without
-one.
+text legible over all the material may come to. *Settings › Appearance ›
+Transparency* at its opaque end, or high contrast, hides the material,
+and every other host draws the tour as it does without one.
 
 The rail is `zui_widgets`' `navigationList` in Berthline's sections,
 Operations, Cargo, Systems and More, each row showing the shortcut that
@@ -181,13 +180,11 @@ saying what it changes:
 | Section | Settings |
 |---|---|
 | Profile | name and email, the initials the title bar's avatar shows, and the role |
-| Appearance | `zui_appearance`'s panel of the look and of light or dark, every setting `zui_design` describes there: design (zui's default, or any design of `zui_themes`: the desktops' Fluent, libadwaita and Breeze, and the designs for kinds of application), density, spacing, text size, typeface, corner shape, corners, border width and accent (swatches, and a `colorPicker`), then theme and page color (*Design's own*, swatches of light and dark pages, and a `colorPicker`; a page chosen makes the theme its side, and a theme chosen returns the design's page), and a reset; then the tour's own layout direction, map rendering and zoom, and a preview of a card, a button and status chips. Choosing a design shows its factors in their rows; moving one makes Design read *Custom*, and moving the spacing or text size Density |
+| Appearance | every setting `zui_design` describes, on one page of `zui_appearance`'s five groups; a button for each group stays above them and brings it to the top. **Presets:** design (zui's default, or any design of `zui_themes`: the desktops' Fluent, libadwaita and Breeze, and the designs for kinds of application) and density. Choosing a design shows its factors in their rows; moving one makes Design read *Custom*, and moving the spacing or text size Density. **Color and theme:** theme, page color (*Design's own*, swatches of light and dark pages, and a `colorPicker`; a page chosen makes the theme its side, and a theme chosen returns the design's page), accent (swatches, and a `colorPicker`), contrast, a slider from the design's own to high contrast, transparency, a slider from opaque to all the design allows, and color adjustments. **Size, spacing and shape:** spacing, target size (larger targets make every control as large as a finger needs), corner shape, corners and border width. **Text and layout:** text size, text scale and typeface, then the tour's own layout direction and zoom. **Animation, motion and performance:** motion, motion pace and reduce motion, then the tour's own map rendering, readout (hidden, in the status bar, or there with the strip of the last frames docked above it), live mode, 1 Hz refresh, and *Open performance panel*. Below them, a reset of `zui_design`'s settings, and a preview of a card, a button and status chips |
 | Notifications | for requests, incidents, weather and ETA changes: in app, on the desktop, both or none; quiet hours; *Send test*, which shows a toast |
 | Units and time | knots or km/h, metres or feet, port time or UTC (port time is UTC+1), a 24- or 12-hour clock; the title bar's readouts follow them |
 | Port rules | a `propertyGrid` of the port's rules, a dot marking each changed from the port's default: the under-keel clearance, the berthing wind limit (one for every berth), the tugs for a small and a large vessel and for every vessel in high wind, what a full grid keeps working (the cranes or the reefers) and its soft cap; *Back to the scenario's rules*. Each change goes to the model, so it shows wherever the rule matters: a raised clearance withdraws tide windows from the Schedule's cards, narrows or closes the Harbour map's safe band, moves the captain portal's earliest window, and Telemetry logs "rules UKC 1.2 m and a 4500 kW soft cap applied, 2 tide windows withdrawn" |
 | Simulation | the scenario (Spring tides, Night gale, Peak season, Quiet Sunday), the speed (paused, real time, 10×, 30×, 120×), the weather's severity and the traffic's volume against the scenario's own, and a `banner` whose *Restart scenario* runs it again from its start, the same each time |
-| Performance | the readout (hidden, in the status bar, or there with the strip of the last frames docked above it), live mode, the 1 Hz refresh, and *Open performance panel* |
-| Accessibility | `zui_appearance`'s panel of every other need `zui_design` describes: contrast, a slider from the design's own to high contrast, transparency, a slider from opaque to all the design allows, text scale, color adjustments, reduce motion and target size (larger targets make every control as large as a finger needs), each that the system reports offering *System* first, and a reset |
 | About | Berthline's version, and *About zui* |
 | Developer | `zui_debug`'s panel, where the build has it; *Watch*, which opens the watch; *Stress scenarios*: sliders that load the Harbour map with up to 8,000 extra AIS targets, which it draws to its display limit of 4,096, saying "showing N of M vessels: display limit", and up to 24,000 range rings, declared after the rest of the frame so that its element limit drops them alone and the map says how many it kept; the status bar's *Diagnostics* turn amber and open the performance panel; *Back to normal* recovers |
 

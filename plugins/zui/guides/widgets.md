@@ -47,7 +47,7 @@ Add a name to `zui_modules` in `build.zig` to import it.
 
 | Module | For |
 |---|---|
-| `zui_appearance` | theme, contrast, density, text size, motion style and pace, and reduced motion as settings |
+| `zui_appearance` | every appearance setting, as one control, a row or a panel in groups: `presets`, `color_and_theme`, `size_spacing_and_shape`, `text_and_layout` and `motion_and_performance`, or `all`; `openGroup` for rows of your own beneath a group's |
 | `zui_async` | data from outside the frame |
 | `zui_locale` | translated text, plurals, numbers and dates |
 | `zui_reflect` | an editor made from any struct, for tools and debugging |
