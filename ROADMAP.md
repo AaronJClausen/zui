@@ -179,7 +179,7 @@ last package has landed.
 | `16-defects:107-time-columns-look` | `core/zui_widgets/`, `core/zui_widgets_data/` | | |
 | `11-polish:106-banner-placement` | `core/zui_widgets/`, `apps/tour/` | | |
 | `16-defects:109-drag-cursor` | `SPEC.md`, `core/src/`, `core/zui_widgets_views/`, `hosts/native/`, `apps/tour/` | | |
-| `16-defects:110-steady-field-text` | `core/zui_widgets/` | | |
+| `16-defects:110-steady-field-text` | `core/zui_widgets/` | | waiting on the owner: built; the owner types in the tour's fields |
 | `16-defects:111-system-over-slider` | `SPEC.md`, `core/zui_design/`, `core/zui_appearance/` | | waiting on the owner: built; the owner's look at the tour's Settings |
 | `16-defects:112-color-picker-clipping` | `core/zui_widgets_data/` | | |
 | `16-defects:113-blank-window-at-launch` | `core/zui_app/`, `hosts/` | | open decision 14: its first slice finds the cause and measures the options; then the owner's choice |

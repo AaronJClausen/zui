@@ -90,7 +90,7 @@ slices it then.
 | `16-defects:106-photo-tile-corners` A photo's four corners and its rings are the same on every tile | waiting on the owner's look |
 | `16-defects:107-time-columns-look` The time columns belong to their field | not started |
 | `16-defects:109-drag-cursor` The cursor follows the drag, not what is under it | not started |
-| `16-defects:110-steady-field-text` A field's text holds still as the caret moves | not started |
+| `16-defects:110-steady-field-text` A field's text holds still as the caret moves | waiting on the owner's look |
 | `16-defects:111-system-over-slider` System overrides a slider without moving it | waiting on the owner's look |
 | `16-defects:112-color-picker-clipping` The color picker stays inside itself | not started |
 | `16-defects:113-blank-window-at-launch` An application's window opens with its content | not started; open decision 14, its first slice finds the cause and measures |
