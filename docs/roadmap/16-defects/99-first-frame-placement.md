@@ -93,6 +93,5 @@ one tooltip over 3000 cells, declaring grew by 3 and `endFrame` by 30 of
 793,477 (15 of 897,761 at a scale of 1.25); with nested overlays over
 1000 cells, by 35 of 94,842 and 338 of 439,984, 0.04% and 0.08%.
 
-Not run here, for the orchestrator: the tour's and the review's tests,
-whose misplacement sweeps and images reach every overlay, and the
-`smoke` steps of `hosts/native/` and `renderers/terminal/`.
+`plugins/zui/guides/mental-model.md` tells an application's authors to
+place their own panels by `Floating.beside`.

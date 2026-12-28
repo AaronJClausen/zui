@@ -176,7 +176,7 @@ last package has landed.
 | `16-defects:118-label-overflow` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/src/layout.zig` | `11-polish:112-padded-text` | |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
 | `16-defects:98-steady-corners` | `core/src/`, `core/zui_testing/`, `core/zui_design/` | | waiting on the owner: built; the look at menus, dropdown lists and cards as the pointer and the selection move |
-| `16-defects:99-first-frame-placement` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_appearance/` | | |
+| `16-defects:99-first-frame-placement` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_appearance/` | | waiting on the owner |
 | `16-defects:100-last-frame-sizes` | `core/zui_testing/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/zui_appearance/`, `apps/tour/` | `16-defects:99-first-frame-placement`, `11-polish:95-shared-column-track` | |
 | `16-defects:102-scroll-areas` | `core/zui_widgets_views/`, `apps/tour/` | | waiting on the owner |
 | `16-defects:103-uncheck-transition` | `core/zui_widgets/`, `apps/tour/` | | waiting on the owner: built; the look at the checkbox, chip, radio option and switch turning off, in the review or the tour |

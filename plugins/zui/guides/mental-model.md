@@ -28,7 +28,9 @@ pub const Screen = struct {
   as a scroll area, its `end` closes.
 - **Answers are for the last layout.** A click, a hover or `ui.rectOf`
   refers to the frame before. A test runs one frame that declares an
-  element before it clicks it.
+  element before it clicks it. So never place a panel of your own by
+  `rectOf`: give its `.floating` a `.beside`, the sides of its target it
+  may take, and the layout chooses one in the frame it opens.
 
 ## Ids
 
