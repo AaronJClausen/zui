@@ -24,7 +24,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:100-brand-over-design` An application's brand over a design | not started: decision 10 made on 2026-12-26 |
 | `11-polish:101-corner-system` One corner system, any shape | not started; open decision 12, its discovery planned outside this repository |
 | `11-polish:104-tour-window-material` The system's material behind the whole tour | waiting on the owner's look |
-| `11-polish:105-photos-fill-row` Photos grow to fill their row | not started; waits on `16-defects:106-photo-tile-corners` |
+| `11-polish:105-photos-fill-row` Photos grow to fill their row | waiting on the owner's look |
 | `11-polish:106-banner-placement` A banner spans its window, or sits within it | not started |
 | `11-polish:107-settings-groups` Settings grouped by what they change | waiting on the owner's look |
 | `11-polish:108-reduced-motion-words` A motion setting that says what it does | waiting on the owner's look |

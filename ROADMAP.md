@@ -175,7 +175,7 @@ last package has landed.
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
 | `16-defects:105-manifests-table` | `apps/tour/`, `core/zui_widgets/` | | |
 | `16-defects:106-photo-tile-corners` | `apps/tour/` | | waiting on the owner: built; the owner's look at the tour's Inspections |
-| `11-polish:105-photos-fill-row` | `apps/tour/` | `16-defects:106-photo-tile-corners` | |
+| `11-polish:105-photos-fill-row` | `apps/tour/` | `16-defects:106-photo-tile-corners` | waiting on the owner: built; the owner's look at the tour's Inspections at several widths |
 | `16-defects:107-time-columns-look` | `core/zui_widgets/`, `core/zui_widgets_data/` | | |
 | `11-polish:106-banner-placement` | `core/zui_widgets/`, `apps/tour/` | | |
 | `16-defects:109-drag-cursor` | `SPEC.md`, `core/src/`, `core/zui_widgets_views/`, `hosts/native/`, `apps/tour/` | | |
