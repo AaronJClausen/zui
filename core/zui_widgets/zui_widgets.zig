@@ -4008,6 +4008,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (comptime Ui.RenderCommand.draws_paths) if (self.iconGlyph(.check) == null) return drawCheckPath(ui, look, box_side, grown);
             const scale = if (Ui.draws_transforms) grown else 1;
             const effects: Ui.Effects = .{ .transform = .{ .scale = @splat(scale) } };
+            if (look.size[0] > 0) look.size = @splat(sideCenteredIn(box_side, look.size[0], steps_per_unit[1]));
             ui.open(.{ .effects = if (scale != 1) &effects else null });
             self.iconCentered(ui, .check, look, .both);
             ui.close();

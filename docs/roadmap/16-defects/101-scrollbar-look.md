@@ -70,9 +70,7 @@ is `11-polish:116-controls-under-scrollbar`; until then the strip wins.
 **Status.** Built, in `core/zui_widgets/zui_widgets.zig`
 (`ScrollbarOptions`, which `ScrollAreaOptions.scrollbar` takes too),
 with its tests in `containers_tests.zig`. The owner has seen the trial,
-not the library's bar. Remains: the owner's look; the test card's
-snapshots and reference images, whose bar is drawn anew, approved again
-with `zig build approve` in `apps/test_card/`; and `counts`, not yet
+not the library's bar. Remains: the owner's look, and `counts`, not yet
 measured.
 
 *Chosen without the owner,* and open to change:

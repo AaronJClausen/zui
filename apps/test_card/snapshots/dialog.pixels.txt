@@ -1,7 +1,7 @@
 viewport 640x384, 1 pixels a unit
 placement pixel_grid
 fonts 447af3491f9ac649
-glyphs 148, coverage 6e5949fa6c201085
+glyphs 149, coverage 96700ac2dfe06497
 rectangle id=card x=0 y=0 w=640 h=384 color=#f5f8fe
 clip_begin id=card x=0 y=0 w=640 h=384
 rectangle id=identity x=0 y=0 w=640 h=32 color=#24272a
@@ -151,7 +151,9 @@ rectangle x=375 y=148 w=400 h=8 color=#2269cd
 rectangle x=328 y=164 w=304 h=24 color=#eef1f7
 text x=336 y=164 w=31 h=24 size=16 color=#181b1e "row 4"
 clip_begin x=328 y=112 w=304 h=64
-rectangle x=624 y=117 w=6 h=32 color=#181b1e47 radius=3
+clip_end
+clip_begin x=328 y=112 w=304 h=64
+rectangle x=626 y=117 w=4 h=32 color=#181b1e5c radius=2
 clip_end
 clip_end id=scroll_box
 clip_end id=clip_and_scroll
@@ -167,7 +169,7 @@ rectangle id=button x=328 y=304 w=64 h=28 color=#2269cd shape=continuous radius=
 text x=340 y=306 w=40 h=24 font=1 size=16 color=#ffffff "Button"
 text x=400 y=306 w=44 h=24 size=16 color=#181b1e "clicks 0"
 rectangle x=452 y=310 w=16 h=16 color=#2269cd radius=4
-rectangle x=456 y=314 w=7 h=7 color=#ffffff radius=2
+text x=454 y=312 w=12 h=12 font=3 size=12 color=#ffffff ""
 text x=472 y=307 w=56 h=24 size=16 color=#181b1e "Checkbox"
 text x=536 y=306 w=14 h=24 size=16 color=#181b1e "on"
 rectangle x=328 y=352 w=48 h=4 color=#2269cd radius=2

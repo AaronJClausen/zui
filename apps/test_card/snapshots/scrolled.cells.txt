@@ -149,7 +149,9 @@ text x=336 y=132 w=40 h=24 size=16 color=#181b1e "row 4"
 rectangle x=328 y=156 w=304 h=24 color=#ffffff
 text x=336 y=156 w=40 h=24 size=16 color=#181b1e "row 5"
 clip_begin x=328 y=112 w=304 h=64
-rectangle x=624 y=122 w=6 h=32 color=#181b1e47 radius=3
+clip_end
+clip_begin x=328 y=112 w=304 h=64
+rectangle x=626 y=122 w=4 h=32 color=#181b1e5c radius=2
 clip_end
 clip_end id=scroll_box
 clip_end id=clip_and_scroll
@@ -165,7 +167,7 @@ rectangle id=button x=328 y=304 w=72 h=28 color=#2269cd shape=continuous radius=
 text x=340 y=306 w=48 h=24 font=1 size=16 color=#ffffff "Button"
 text x=408 y=306 w=64 h=24 size=16 color=#181b1e "clicks 0"
 rectangle x=480 y=310 w=16 h=16 color=#2269cd radius=4
-rectangle x=484 y=314 w=7 h=7 color=#ffffff radius=2
+text x=482 y=312 w=8 h=12 font=3 size=12 color=#ffffff ""
 text x=500 y=307 w=64 h=24 size=16 color=#181b1e "Checkbox"
 text x=572 y=306 w=16 h=24 size=16 color=#181b1e "on"
 rectangle x=328 y=352 w=48 h=4 color=#2269cd radius=2

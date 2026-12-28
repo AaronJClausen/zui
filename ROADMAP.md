@@ -178,7 +178,7 @@ last package has landed.
 | `16-defects:98-steady-corners` | `core/src/`, `core/zui_testing/`, `core/zui_design/` | | waiting on the owner: built; the look at menus, dropdown lists and cards as the pointer and the selection move |
 | `16-defects:99-first-frame-placement` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_appearance/` | | |
 | `16-defects:100-last-frame-sizes` | `core/zui_testing/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/zui_appearance/`, `apps/tour/` | `16-defects:99-first-frame-placement`, `11-polish:95-shared-column-track` | |
-| `16-defects:101-scrollbar-look` | `core/zui_widgets/` | | |
+| `16-defects:101-scrollbar-look` | `core/zui_widgets/` | | waiting on the owner: built as chosen on 2026-12-27; the look at the library's own bar, and whether a finger's tap on the undrawn strip pages |
 | `16-defects:102-scroll-areas` | `core/zui_widgets_views/`, `apps/tour/` | `16-defects:101-scrollbar-look` | |
 | `16-defects:103-uncheck-transition` | `core/zui_widgets/`, `apps/tour/` | | waiting on the owner: built; the look at the checkbox, chip, radio option and switch turning off, in the review or the tour |
 | `16-defects:104-checkbox-check` | `core/zui_widgets/` | `16-defects:103-uncheck-transition` | waiting on the owner: built; the look at the checkbox's check in the review |
