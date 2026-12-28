@@ -3909,3 +3909,64 @@ test "a date and a time picker in a row that centers share a middle on one line,
         } else try testing.expect(date.y + date.height <= time.y);
     };
 }
+
+const EdgedOpener = struct {
+    const Kind = enum { date_picker, time_picker, time_picker_with_clock, toolbar_overflow };
+
+    kind: Kind,
+    data: @TypeOf(data),
+    at: zui.Alignment2,
+    date: zui_widgets_data.Date = .{ .year = 2026, .month = 7, .day = 14 },
+    time: zui_widgets_data.Time = .{ .hour = 9, .minute = 45 },
+
+    fn declare(app: *EdgedOpener, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both, .child_alignment = app.at } });
+        defer ui.close();
+        switch (app.kind) {
+            .date_picker => _ = app.data.datePicker(ui, date_picker_id, &app.date, .{ .label = "Sails on" }),
+            .time_picker, .time_picker_with_clock => _ = app.data.timePicker(ui, time_picker_id, &app.time, .{ .label = "Departs at", .clock = app.kind == .time_picker_with_clock }),
+            .toolbar_overflow => {
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(220) } } });
+                var bar = app.data.toolbar(ui, .of("bar"), .{ .label = "Editing" });
+                for ([_][]const u8{ "Undo", "Redo", "Crop", "Rotate", "Export" }) |name| _ = bar.item(ui, .dynamic(name), name, .{});
+                bar.end(ui);
+                ui.close();
+            },
+        }
+    }
+
+    fn opener(kind: Kind) zui.Id {
+        return switch (kind) {
+            .date_picker => date_picker_id.child("open"),
+            .time_picker, .time_picker_with_clock => time_picker_id.child("open"),
+            .toolbar_overflow => zui.Id.of("bar").child("more"),
+        };
+    }
+
+    fn panel(kind: Kind) zui.Id {
+        return switch (kind) {
+            .date_picker => date_picker_id.child("popover").child("panel"),
+            .time_picker, .time_picker_with_clock => time_picker_id.child("popover").child("panel"),
+            .toolbar_overflow => zui.Id.of("bar").child("overflow").child("panel"),
+        };
+    }
+};
+
+test "the pickers and a toolbar's overflow open in their first frame where they stay, at each edge of the window, in both directions and at text scales 1 and 2" {
+    inline for ([_]f32{ 1, 2 }) |text_scale| {
+        const scaled_tokens = comptime TokensIn(.{ .theme = .dark, .text_scale = text_scale });
+        for (std.enums.values(EdgedOpener.Kind)) |kind| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for (std.enums.values(zui.Alignment)) |across| for (std.enums.values(zui.Alignment)) |down| {
+            errdefer std.debug.print("{d} {t} {t} {t} {t}\n", .{ text_scale, kind, direction, across, down });
+            var fixture: Fixture = .{};
+            try fixture.init();
+            defer fixture.deinit();
+            const driver = &fixture.driver;
+            var app: EdgedOpener = .{ .kind = kind, .data = zui_widgets_data.of(Widgets{ .skin = .{ .tokens = &scaled_tokens } }), .at = .{ .x = across, .y = down } };
+            _ = try driver.frame(&app, EdgedOpener.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } } });
+            for (0..2) |_| _ = try driver.frame(&app, EdgedOpener.declare, &.{});
+            const panel = EdgedOpener.panel(kind);
+            const opened = (try driver.click(&app, EdgedOpener.declare, EdgedOpener.opener(kind))).rectOf(panel) orelse return error.NotOpened;
+            for (0..3) |_| try testing.expectEqual(opened, (try driver.frame(&app, EdgedOpener.declare, &.{})).rectOf(panel).?);
+        };
+    }
+}

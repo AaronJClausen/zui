@@ -1482,3 +1482,31 @@ test "on the window's material a card casts no shadow, and a toolbar and a statu
         try testing.expectEqual(null, bare.border);
     }
 }
+
+test "folded crumbs open in their first frame where they stay, at each edge of the window, in both directions and at text scales 1 and 2" {
+    const Edged = struct {
+        widgets: Widgets,
+        at: zui.Alignment2,
+
+        fn declare(app: *@This(), ui: *Ui) void {
+            ui.open(.{ .layout = .{ .sizing = .grow_both, .child_alignment = app.at } });
+            _ = app.widgets.breadcrumbs(ui, Path.id, &.{ "Home", "Projects", "Harbor", "Services", "Orders", "Settings" }, .{ .label = "Location" });
+            ui.close();
+        }
+    };
+    for ([_]f32{ 1, 2 }) |text_scale| {
+        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
+        for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for (std.enums.values(zui.Alignment)) |across| for (std.enums.values(zui.Alignment)) |down| {
+            errdefer std.debug.print("{d} {t} {t} {t}\n", .{ text_scale, direction, across, down });
+            var fixture: Fixture(Ui) = .{};
+            try fixture.init();
+            defer fixture.deinit();
+            const driver = &fixture.driver;
+            var app: Edged = .{ .widgets = .{ .skin = .{ .tokens = &scaled_tokens } }, .at = .{ .x = across, .y = down } };
+            _ = try driver.frame(&app, Edged.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } } });
+            const panel = Path.id.child("folded").child("panel");
+            const opened = (try driver.click(&app, Edged.declare, Path.id.child("more"))).rectOf(panel) orelse return error.NotOpened;
+            for (0..3) |_| try testing.expectEqual(opened, (try driver.frame(&app, Edged.declare, &.{})).rectOf(panel).?);
+        };
+    }
+}

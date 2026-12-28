@@ -1144,3 +1144,41 @@ test "a focused code view draws the focus ring alike a button and a table row, i
         if (command.id == log_id.hash and command.payload == .border) try testing.expect(!command.payload.border.color.eql(tokens.colors.get(.focused).get(.focus)));
     }
 }
+
+test "a chart's tooltip is in its first frame where it stays, whole in the window, over every point at each edge of it" {
+    const Edged = struct {
+        views: @TypeOf(views),
+        at: zui.Alignment2,
+
+        fn declare(app: *@This(), ui: *Ui) void {
+            ui.open(.{ .layout = .{ .sizing = .grow_both, .child_alignment = app.at } });
+            _ = app.views.chart(ui, chart_id, &quarter_series, .{ .x_labels = &.{ "Q1", "Q2", "Q3", "Q4" }, .label = "Quarters", .width = .fixed(360), .height = .fixed(240) });
+            ui.close();
+        }
+    };
+    inline for ([_]f32{ 1, 2 }) |text_scale| {
+        const scaled_tokens = comptime TokensIn(.{ .theme = .dark, .text_scale = text_scale });
+        for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for (std.enums.values(zui.Alignment)) |across| for (std.enums.values(zui.Alignment)) |down| for (0..4) |point| {
+            errdefer std.debug.print("{d} {t} {t} {t} {d}\n", .{ text_scale, direction, across, down, point });
+            var fixture: Fixture = .{};
+            try fixture.init();
+            defer fixture.deinit();
+            const driver = &fixture.driver;
+            var app: Edged = .{ .views = zui_widgets_views.of(Widgets{ .skin = .{ .tokens = &scaled_tokens } }), .at = .{ .x = across, .y = down } };
+            _ = try driver.frame(&app, Edged.declare, &.{.{ .environment = .{ .direction = direction } }});
+            _ = try driver.frame(&app, Edged.declare, &.{});
+            const tooltip = chart_id.child("tooltip");
+            const band_middle = (@as(f32, @floatFromInt(point)) + 0.5) / 4;
+            var frame = try hoverAt(driver, &app, Edged.declare, plot_id, .{ band_middle, 0.9 });
+            if (frame.rectOf(tooltip) == null) frame = try driver.frame(&app, Edged.declare, &.{});
+            const opened = frame.rectOf(tooltip) orelse return error.NotOpened;
+            for (0..3) |_| try testing.expectEqual(opened, (try driver.frame(&app, Edged.declare, &.{})).rectOf(tooltip).?);
+            const margin = zui_widgets.viewport_margin;
+            try testing.expect(opened.x >= margin and opened.y >= margin and opened.x + opened.width <= 800 - margin and opened.y + opened.height <= 600 - margin);
+            const plot = frame.rectOf(plot_id).?;
+            const center = plot.x + plot.width * band_middle;
+            const is_moved = opened.x == margin or opened.x + opened.width == 800 - margin;
+            if (!is_moved) try testing.expectApproxEqAbs(center, opened.x + opened.width / 2, 1);
+        };
+    }
+}

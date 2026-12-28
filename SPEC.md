@@ -677,7 +677,9 @@ Declaration therefore never waits for layout, and styles can depend on
 interaction before the element is declared. What adapts to its size does
 not read `rectOf`, which has no answer in its first frame and last
 frame's after a resize: `zui_adaptive` hands each pane its exact width
-and height before its content is declared (§19.19.4).
+and height before its content is declared (§19.19.4), and a panel beside
+another element names the sides it may take, `Floating.beside`, for the
+layout to choose from once it knows the panel's size (§8.4).
 
 ### 6.8 Relay, replay and determinism
 
@@ -8876,8 +8878,9 @@ backdrop and keeps no focus scope, so the page beside it still takes the
 pointer. A menu, a dropdown's list and a popover below or above their
 opener line up with its start edge and run toward the line's end, so
 right to left they open from its right corner, and a context menu runs
-from the pointer the same way. Each keeps to the window, less a margin
-of 8 units:
+from the pointer the same way. The layout places each in the frame it
+opens, by `Floating.beside` (§8.4), so it opens where it stays. Each
+keeps to the window, less a margin of 8 units:
 
 - A menu, a dropdown's list, a popover and a tooltip try four sides of
   their opener in order: the side asked for, its opposite, then the two
@@ -8899,12 +8902,12 @@ of 8 units:
   along an axis keeps its top edge and its start edge inside: its left
   left to right, its right right to left.
 
-Each grows from the side and corner it takes. A dialog stands over the
-`scrim` at the `modal` elevation, focuses the element it names, keeps
-Tab inside it, and is centred, no wider than the window less its
-margins, or a sheet along the bottom: in a window narrower than 600
-units, when the last press before it opened was a touch
-(`lastPressDevice`, §11.1), and from
+Each grows from the side and corner it takes, which the layout settles,
+so its entrance never turns. A dialog stands over the `scrim` at the
+`modal` elevation, focuses the element it names, keeps Tab inside it,
+and is centred, no wider than the window less its margins, or a sheet
+along the bottom: in a window narrower than 600 units, when the last
+press before it opened was a touch (`lastPressDevice`, §11.1), and from
 `33-adaptive:08-adaptive-components` in the `touch` idiom. It is decided
 as the dialog opens and held until it closes, its closing frame
 included. Menus, popovers and dialogs close on Escape, a click outside
@@ -9354,7 +9357,9 @@ as
 A point's bars share its band, less a quarter between points. The
 pointer over a point, or the keyboard's point while the plot is focused,
 shows a tooltip of the point's name and each series' value beside its
-swatch and, on lines, a ringed dot on each line; Left and Right move the
+swatch, centred above the highest of them, or below it where the window
+has no room above, and moved along to stay in the window as an overlay
+is, and, on lines, a ringed dot on each line; Left and Right move the
 keyboard's point, Home and End to the ends. A legend names each series
 beneath a chart of more than one. The plot reports the `image` role, its
 value the keyboard's point.

@@ -27,6 +27,12 @@ only the layout knows.
 - `11-polish:103-overlay-fallback-placement` set the order of fallbacks,
   which stays; its tests check where an overlay settles, not its first
   frame.
+- The date and time pickers, a toolbar's overflow, breadcrumbs and the
+  appearance pickers open through `popover` and `menu`, so only the
+  dropdown, the tooltip, the menus and the popover placed a panel
+  themselves. The chart's tooltip did too, by its plot's edges instead
+  of the window's. The slider's bubble hangs from its thumb and reads no
+  rectangle.
 - SPEC.md §7.3 already plans the core flipping and sliding a popup by
   `adjust`, for `21-windowing:02-popup-surfaces`.
 
@@ -49,17 +55,44 @@ only the layout knows.
 
 **Done when.**
 
-- [ ] a test finds each overlay's side and place in its first frame
+- [x] a test finds each overlay's side and place in its first frame
   equal to its settled ones, at each edge of the stage, in both
   directions and at text scales 1 and 2
-- [ ] a test finds an entrance running from start to end without a
+- [x] a test finds an entrance running from start to end without a
   change of direction
-- [ ] no widget reads `rectOf` to place a floating panel
-- [ ] `counts` within 2%, and frames with no floating element unchanged
+- [x] no widget reads `rectOf` to place a floating panel
+- [x] `counts` within 2%, and frames with no floating element unchanged
 - [ ] the owner's look
 
 **Waits for** nothing.
 
 **Spec.** §6.7, §7.3, §8.4, §19.2.
 
-**Status.** Not started.
+**Status.** Built; the owner's look remains.
+
+- `Floating.beside` (`zui.Beside`) holds the sides to try, the
+  alignment, the gap, the margin, whether it may slide and, for a
+  context menu or a chart's tooltip, the point it opens at.
+  `placeFloating` chooses in pass 6 and writes its choice to the frame's
+  `anchor`, `attach_point` and `offset`.
+- The entrance's slide, `Beside.short_by`, is laid out along the side
+  taken, so hit regions follow it as before; its origin,
+  `Beside.grows_from_target`, is resolved in emission.
+- `placeBeside`, `placeAtPoint` and what only they used are deleted.
+- The chart's tooltip changed where it settles, not only when: it kept
+  to the plot, going below its point where the plot had no room above,
+  and now keeps to the window as every overlay does.
+- Two widths are still last frame's, and place nothing: a dropdown's
+  list is at least as wide as its field was, and a dropdown in the
+  `.window` style decides from where its field was whether it has room
+  for that form.
+
+Measured with `counts -- --compare` against the tree before: every scene
+without a floating element runs exactly the instructions it did. With
+one tooltip over 3000 cells, declaring grew by 3 and `endFrame` by 30 of
+793,477 (15 of 897,761 at a scale of 1.25); with nested overlays over
+1000 cells, by 35 of 94,842 and 338 of 439,984, 0.04% and 0.08%.
+
+Not run here, for the orchestrator: the tour's and the review's tests,
+whose misplacement sweeps and images reach every overlay, and the
+`smoke` steps of `hosts/native/` and `renderers/terminal/`.

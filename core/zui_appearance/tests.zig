@@ -726,3 +726,31 @@ test "a slider being dragged stays where it is while its changes alter the row's
     try testing.expectEqual(0, findings.slice().len + findings.dropped);
     try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 }
+
+test "a color's picker opens in its first frame where it stays, at each edge of the window, in both directions and at text scales 1 and 2" {
+    const Edged = struct {
+        state: AppearanceState = .{ .designs = &offered_designs, .typefaces = &every_typeface },
+        at: zui.Alignment2,
+
+        fn declare(app: *@This(), ui: *Ui) void {
+            _ = app.state.follow(ui.environment());
+            const appearance = zui_appearance.of(Widgets{ .skin = .{ .tokens = &app.state.tokens } });
+            ui.open(.{ .layout = .{ .sizing = .grow_both, .child_alignment = app.at } });
+            _ = appearance.setting(ui, settingId(.accent), .accent, &app.state);
+            ui.close();
+        }
+    };
+    for ([_]f32{ 1, 2 }) |text_scale| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for (std.enums.values(zui.Alignment)) |across| for (std.enums.values(zui.Alignment)) |down| {
+        errdefer std.debug.print("{d} {t} {t} {t}\n", .{ text_scale, direction, across, down });
+        var fixture: Fixture = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        var app: Edged = .{ .at = .{ .x = across, .y = down } };
+        _ = try driver.frame(&app, Edged.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } }, .{ .environment = .{ .text_scale = text_scale } } });
+        for (0..2) |_| _ = try driver.frame(&app, Edged.declare, &.{});
+        const panel = settingId(.accent).child("popover").child("panel");
+        const opened = (try driver.click(&app, Edged.declare, settingId(.accent).child("more"))).rectOf(panel) orelse return error.NotOpened;
+        for (0..3) |_| try testing.expectEqual(opened, (try driver.frame(&app, Edged.declare, &.{})).rectOf(panel).?);
+    };
+}

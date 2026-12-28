@@ -571,7 +571,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             }
             if (shown) |point| {
                 if (options.kind == .line) self.chartPoints(ui, all, centeredInBands(scale), point);
-                self.chartTooltip(ui, id, all, options.x_labels, point, scale, plot.width, decimals);
+                self.chartTooltip(ui, id, all, options.x_labels, point, scale, decimals);
             }
             ui.close();
             ui.close();
@@ -622,19 +622,15 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             }
         }
 
-        fn chartTooltip(self: Self, ui: *Ui, id: zui.Id, all: []const Series, x_labels: []const []const u8, point: usize, scale: Scale, plot_width: f32, decimals: u8) void {
+        fn chartTooltip(self: Self, ui: *Ui, id: zui.Id, all: []const Series, x_labels: []const []const u8, point: usize, scale: Scale, decimals: u8) void {
             const tip = self.widgets.style(ui, .tooltip, .idle);
             const swatch = self.widgets.style(ui, .chart_tooltip_swatch, .idle);
             const tooltip_id = id.child("tooltip");
-            const placed = ui.rectOf(tooltip_id);
-            const tooltip_size: [2]f32 = if (placed) |rect| .{ rect.width, rect.height } else .{ 0, 0 };
             var top = scale.height;
             for (all) |one| {
                 if (point < one.values.len) top = @min(top, scale.y(one.values[point]));
             }
-            const above = top - tip.gap - tooltip_size[1] >= 0;
-            const half = tooltip_size[0] / 2;
-            const center = std.math.clamp(scale.x(@floatFromInt(point)) + scale.step / 2, @min(half, plot_width / 2), @max(plot_width - half, plot_width / 2));
+            const center = scale.x(@floatFromInt(point)) + scale.step / 2;
             const effects: Ui.Effects = .{ .shadow = tip.shadow };
             var title_buffer: [number_capacity]u8 = undefined;
             const title = pointName(&title_buffer, x_labels, point);
@@ -642,9 +638,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .id = tooltip_id,
                 .floating = .{
                     .attach_to = .parent,
-                    .anchor = if (above) .bottom_center else .top_center,
-                    .attach_point = .top_left,
-                    .offset = .{ center, if (above) top - tip.gap else top + tip.gap },
+                    .beside = .{ .sides = .of(&.{ .above, .below }), .alignment = .center, .at = .{ center, top }, .gap = tip.gap, .margin = zui_widgets.viewport_margin },
                     .z = tip.layer,
                     .stack = .frame,
                     .capture = false,

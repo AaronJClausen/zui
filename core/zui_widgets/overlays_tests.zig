@@ -1523,6 +1523,7 @@ const Growing = struct {
     const Kind = enum { menu, popover, tooltip, dropdown, context_menu };
 
     kind: Kind,
+    position: [2]f32 = .{ 360, 285 },
     placement: zui_widgets.Placement = .below,
     open: bool = false,
     choice: usize = 0,
@@ -1531,7 +1532,7 @@ const Growing = struct {
         ui.open(.{ .layout = .{ .sizing = .grow_both } });
         switch (app.kind) {
             .menu => {
-                declareOpener(ui);
+                declareOpener(app, ui);
                 if (motion_widgets.menu(ui, id, opener, &app.open, .{ .label = "File", .placement = app.placement })) |file| {
                     _ = file.item(ui, "Open", .{});
                     _ = file.item(ui, "Publish", .{});
@@ -1539,18 +1540,18 @@ const Growing = struct {
                 }
             },
             .popover => {
-                declareOpener(ui);
+                declareOpener(app, ui);
                 if (motion_widgets.popover(ui, id, opener, &app.open, .{ .placement = app.placement, .label = "Filters" })) |filters| {
                     ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(200), .height = .fixed(100) } } });
                     filters.end(ui);
                 }
             },
             .tooltip => {
-                declareOpener(ui);
+                declareOpener(app, ui);
                 motion_widgets.tooltip(ui, opener, "Copy a link", .{ .placement = app.placement });
             },
             .dropdown => {
-                ui.open(.{ .floating = .{ .attach_to = .root, .offset = opener_position } });
+                ui.open(.{ .floating = .{ .attach_to = .root, .offset = app.position } });
                 _ = motion_widgets.dropdown(ui, opener, &app.choice, &.{ "Short", "A much longer option than the field" }, .{ .label = "Density", .width = .fixed(60) });
                 ui.close();
             },
@@ -1567,10 +1568,8 @@ const Growing = struct {
         ui.close();
     }
 
-    const opener_position: [2]f32 = .{ 360, 285 };
-
-    fn declareOpener(ui: *MotionUi) void {
-        ui.open(.{ .id = opener, .focusable = true, .floating = .{ .attach_to = .root, .offset = opener_position }, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(30) } } });
+    fn declareOpener(app: *Growing, ui: *MotionUi) void {
+        ui.open(.{ .id = opener, .focusable = true, .floating = .{ .attach_to = .root, .offset = app.position }, .layout = .{ .sizing = .{ .width = .fixed(80), .height = .fixed(30) } } });
         ui.close();
     }
 
@@ -2246,29 +2245,30 @@ test "the review's menus and popovers stay on its stage in both directions at ev
     };
 }
 
+const Region = struct {
+    const region: zui.Id = .of("region");
+    const id: zui.Id = .of("region.menu");
+
+    widgets: Widgets,
+    open: bool = false,
+
+    fn declare(app: *Region, ui: *Ui) void {
+        ui.open(.{ .id = region, .focusable = true, .layout = .{ .sizing = .grow_both } });
+        ui.close();
+        if (app.widgets.contextMenu(ui, id, region, &app.open, .{ .label = "Board" })) |board| {
+            _ = board.item(ui, "Rename", .{ .shortcut = "F2" });
+            _ = board.item(ui, "Duplicate to another board", .{});
+            _ = board.item(ui, "Archive", .{});
+            _ = board.item(ui, "Delete", .{ .danger = true });
+            board.end(ui);
+        }
+    }
+};
+
 test "a context menu that fits on neither side of the pointer moves along the stage onto it, at every point, direction and text scale" {
     var moved_along: usize = 0;
     for ([_]f32{ 1, 2 }) |text_scale| {
         const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
-        const Region = struct {
-            const region: zui.Id = .of("region");
-            const id: zui.Id = .of("region.menu");
-
-            widgets: Widgets,
-            open: bool = false,
-
-            fn declare(app: *@This(), ui: *Ui) void {
-                ui.open(.{ .id = region, .focusable = true, .layout = .{ .sizing = .grow_both } });
-                ui.close();
-                if (app.widgets.contextMenu(ui, id, region, &app.open, .{ .label = "Board" })) |board| {
-                    _ = board.item(ui, "Rename", .{ .shortcut = "F2" });
-                    _ = board.item(ui, "Duplicate to another board", .{});
-                    _ = board.item(ui, "Archive", .{});
-                    _ = board.item(ui, "Delete", .{ .danger = true });
-                    board.end(ui);
-                }
-            }
-        };
         for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for (stages) |stage| {
             var fixture: Fixture(Ui) = .{};
             try fixture.init();
@@ -2303,4 +2303,138 @@ test "a context menu that fits on neither side of the pointer moves along the st
         };
     }
     try testing.expect(moved_along > 0);
+}
+
+/// `first` is the frame that opened `panel`.
+fn expectOpenedInPlace(driver: anytype, app: anytype, comptime declare: anytype, first: anytype, panel: zui.Id) !zui.Rect {
+    const opened = first.rectOf(panel) orelse return error.NotOpened;
+    var settled = opened;
+    for (0..3) |_| settled = (try driver.frame(app, declare, &.{})).rectOf(panel) orelse return error.Closed;
+    try testing.expectEqual(settled, opened);
+    return opened;
+}
+
+test "every overlay beside its opener is in its first frame where it stays, at each edge of the stage, in both directions and at text scales 1 and 2" {
+    for ([_]f32{ 1, 2 }) |text_scale| {
+        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
+        for (std.enums.values(Placed.Kind)) |kind| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for (stages) |stage| {
+            const placements: []const zui_widgets.Placement = if (kind == .dropdown) &.{.below} else std.enums.values(zui_widgets.Placement);
+            for (placements) |placement| for ([_]f32{ 0, 0.5, 1 }) |across| for ([_]f32{ 0, 0.5, 1 }) |down| {
+                var fixture: Fixture(Ui) = .{};
+                try fixture.init();
+                defer fixture.deinit();
+                const driver = &fixture.driver;
+                driver.viewport = stage;
+                var app: Placed = .{
+                    .widgets = .{ .skin = .{ .tokens = &scaled_tokens } },
+                    .kind = kind,
+                    .position = .{ across * (stage[0] - 80), down * (stage[1] - 30) },
+                    .placement = placement,
+                    .open = false,
+                };
+                errdefer std.debug.print("{d} {t} {t} {t} {any} {any}\n", .{ text_scale, kind, placement, direction, stage, app.position });
+                _ = try driver.frame(&app, Placed.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } } });
+                app.open = true;
+                const first = switch (kind) {
+                    .menu, .popover => try driver.frame(&app, Placed.declare, &.{}),
+                    .tooltip => try driver.tabTo(&app, Placed.declare, Placed.opener),
+                    .dropdown => try driver.click(&app, Placed.declare, Placed.opener),
+                };
+                const panel = try expectOpenedInPlace(driver, &app, Placed.declare, first, Placed.panel(kind));
+                const gap = app.gap(&fixture.ui);
+                const anchor = fixture.ui.rectOf(Placed.opener).?;
+                if (expectedSide(fallbackOrder(placement, direction), anchor, panel, stage, gap)) |side| try expectOnSide(side, anchor, panel, gap);
+            };
+        };
+    }
+}
+
+test "a context menu is in its first frame where it stays, at each edge of the stage, in both directions and at text scales 1 and 2" {
+    for ([_]f32{ 1, 2 }) |text_scale| {
+        const scaled_tokens = TokensIn(Ui, .{ .theme = .dark, .text_scale = text_scale });
+        for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for (stages) |stage| {
+            var fixture: Fixture(Ui) = .{};
+            try fixture.init();
+            defer fixture.deinit();
+            const driver = &fixture.driver;
+            driver.viewport = stage;
+            var app: Region = .{ .widgets = .{ .skin = .{ .tokens = &scaled_tokens } } };
+            _ = try driver.frame(&app, Region.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } } });
+            for ([_]f32{ 0.01, 0.5, 0.99 }) |across| for ([_]f32{ 0.01, 0.5, 0.99 }) |down| {
+                const point: [2]f32 = .{ across * stage[0], down * stage[1] };
+                errdefer std.debug.print("{d} {t} {any} {any}\n", .{ text_scale, direction, stage, point });
+                const first = try rightClick(driver, &app, Region.declare, point);
+                _ = try expectOpenedInPlace(driver, &app, Region.declare, first, Region.id.child("panel"));
+                _ = try driver.pressKeys(&app, Region.declare, &.{.escape});
+                _ = try driver.frame(&app, Region.declare, &.{});
+            };
+        };
+    }
+}
+
+test "an overlay's entrance runs from start to end from one point in one direction, at each edge of the window" {
+    for ([_]Growing.Kind{ .menu, .popover, .tooltip, .dropdown }) |kind| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for ([_]f32{ 8, 360, 712 }) |x| for ([_]f32{ 8, 285, 562 }) |y| {
+        errdefer std.debug.print("{t} {t} {d} {d}\n", .{ kind, direction, x, y });
+        var fixture: Fixture(MotionUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        var app: Growing = .{ .kind = kind, .position = .{ x, y } };
+        _ = try driver.frame(&app, Growing.declare, &.{.{ .environment = .{ .direction = direction } }});
+        const panel = Growing.panel(kind);
+        var frame = switch (kind) {
+            .menu, .popover => opened: {
+                app.open = true;
+                break :opened try driver.frame(&app, Growing.declare, &.{});
+            },
+            .tooltip => try driver.tabTo(&app, Growing.declare, Growing.opener),
+            .dropdown => try driver.click(&app, Growing.declare, Growing.opener),
+            .context_menu => unreachable,
+        };
+        const start = growthOf(frame, panel) orelse return error.OpenedWithoutEntrance;
+        const origin_within: [2]f32 = .{ start.origin[0] - start.bounds.x, start.origin[1] - start.bounds.y };
+        const opener = frame.rectOf(Growing.opener).?;
+        const opens_below = start.bounds.y > opener.y;
+        var previous_y = start.bounds.y;
+        var frames_growing: usize = 0;
+        while (growthOf(frame, panel)) |growth| : (frame = try driver.frame(&app, Growing.declare, &.{})) {
+            frames_growing += 1;
+            try testing.expect(frames_growing < 120);
+            try testing.expectApproxEqAbs(origin_within[0], growth.origin[0] - growth.bounds.x, 0.01);
+            try testing.expectApproxEqAbs(origin_within[1], growth.origin[1] - growth.bounds.y, 0.01);
+            try testing.expectEqual(start.bounds.x, growth.bounds.x);
+            try testing.expect(if (opens_below) growth.bounds.y >= previous_y else growth.bounds.y <= previous_y);
+            previous_y = growth.bounds.y;
+        }
+        try testing.expect(frames_growing > 3);
+        const rest = frame.rectOf(panel).?;
+        try testing.expectEqual(start.bounds.x, rest.x);
+        try testing.expect(if (opens_below) rest.y > start.bounds.y else rest.y < start.bounds.y);
+    };
+}
+
+test "overlays leave nothing a device pixel out of place at a scale of 1.25, in both directions, at each edge of the stage" {
+    const scale = 1.25;
+    const stage = stages[0];
+    for (std.enums.values(Placed.Kind)) |kind| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for ([_]f32{ 0, 0.503, 1 }) |across| for ([_]f32{ 0, 0.503, 1 }) |down| {
+        errdefer std.debug.print("{t} {t} {d} {d}\n", .{ kind, direction, across, down });
+        var fixtures: [2]Fixture(Ui) = .{ .{}, .{} };
+        for (&fixtures) |*fixture| try fixture.init();
+        defer for (&fixtures) |*fixture| fixture.deinit();
+        var frames: [2]*const Ui.Frame = undefined;
+        for (&fixtures, &frames, [_]f32{ scale, scale * 1024 }) |*fixture, *frame, steps_per_unit| {
+            const driver = &fixture.driver;
+            driver.viewport = stage;
+            driver.scale = @splat(steps_per_unit);
+            var app: Placed = .{ .widgets = widgets, .kind = kind, .position = .{ across * (stage[0] - 80), down * (stage[1] - 30) } };
+            _ = try driver.frame(&app, Placed.declare, &.{ .{ .environment = .{ .reduced_motion = true } }, .{ .environment = .{ .direction = direction } } });
+            if (kind == .tooltip) _ = try driver.tabTo(&app, Placed.declare, Placed.opener);
+            if (kind == .dropdown) _ = try driver.click(&app, Placed.declare, Placed.opener);
+            frame.* = try driver.frame(&app, Placed.declare, &.{});
+        }
+        const found = try zui_testing.findMisplacements(testing.allocator, frames[0], frames[1], frames[0].semantics(), {});
+        defer testing.allocator.free(found);
+        for (found) |misplacement| std.debug.print("{any}\n", .{misplacement});
+        try testing.expectEqual(0, found.len);
+    };
 }
