@@ -1005,8 +1005,8 @@ test "a skin of data alone restyles every widget" {
     };
     try testing.expectEqual(@as(usize, 1), rings);
     try testing.expect(frame.rectOf(SkinnedForm.ids.dropdown.child("popup")) != null);
-    try testing.expectEqual(@as(usize, 29), rectangles);
-    try testing.expectEqual(@as(usize, 44), texts);
+    try testing.expectEqual(@as(usize, 28), rectangles);
+    try testing.expectEqual(@as(usize, 45), texts);
     for ([_]zui.Id{ SkinnedForm.ids.expanded, SkinnedForm.ids.button, SkinnedForm.ids.checked, SkinnedForm.ids.slider, SkinnedForm.ids.field, SkinnedForm.ids.dropdown }) |id| {
         try testing.expectEqual(@as(f32, 22), frame.rectOf(id).?.height);
     }

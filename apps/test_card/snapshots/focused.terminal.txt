@@ -19,7 +19,7 @@ glyphs
 |                                         ╰────────╯                             |
 |                                                                                |
 |                                                                                |
-|                                           Button   clicks 0    Checkbox on     |
+|                                           Button   clicks 0 ✓  Checkbox on     |
 | ┌──┐ ┌──┐ ┌──┐                                                                 |
 | └──┘ └──┘ └──┘                                                                 |
 |                                             [ ]      0.50  zui           zui   |
@@ -69,7 +69,7 @@ foregrounds
 16 41-50 #2a71d6
 17
 18
-19 43-48 #ffffff 52-74 #181b1e
+19 43-48 #ffffff 52-59 #181b1e 61-61 #ffffff 64-74 #181b1e
 20 1-14 #181b1e
 21 1-14 #181b1e
 22 45-47 #83868b 54-76 #181b1e

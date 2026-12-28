@@ -52,7 +52,8 @@ has the icon font. Without it the mark is a three-point stroked path
 (round caps and joins, 0.14 of the mark's side) where
 `Ui.RenderCommand.draws_paths` is true, so a context that only lowers
 paths never gets a rectangle, and the skin's "✓" (`check_glyph`)
-elsewhere. The `.checkbox_mark` part now gives an icon size (the box's
+elsewhere, and among a terminal's cells, whose renderer draws every icon
+as a "▪". The `.checkbox_mark` part now gives an icon size (the box's
 side less a tenth at each edge) and the glyph in place of a background;
 no other skin in `themes/`, `apps/` or `examples/` names it. The path's
 square is cut to a side that leaves a whole number of device steps on
@@ -70,9 +71,6 @@ check inside and centered within half a unit of the box (the
 fixed-metrics test text measures "✓" as three letters, so that one is
 checked up and down only). SPEC.md §19.2 describes the mark.
 
-Remains: the approved images and snapshots of every screen with a
-checked box change, for the orchestrator to regenerate and inspect; the
-owner's look in the review, where the share (`check_mark_inset_share`,
-`check_stroke_share`, `check_path_corners`) may be tuned; whether the
-bundled fonts draw "✓" where a host renders the fallback has not been
-looked at.
+Remains: the owner's look in the review, where the share
+(`check_mark_inset_share`, `check_stroke_share`, `check_path_corners`)
+may be tuned.

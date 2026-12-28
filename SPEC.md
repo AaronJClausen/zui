@@ -8752,8 +8752,8 @@ is in, so hover and focus answer at once. A checkbox's mark is the
 design's `check` icon in `on_accent`, centered by its ink and sized to
 the box, fading and growing by that value; without the icon font it is a
 short stroked path where the context draws paths, and the skin's "✓"
-elsewhere, never a filled shape, which would read as a radio button. A
-skin draws icons through an optional
+elsewhere and among a terminal's cells, never a filled shape, which
+would read as a radio button. A skin draws icons through an optional
 `zuiIcon(name) ?zui.design.IconGlyph`, which `DesignSkin` answers from
 `Tokens.icon`. A component's own indicator without one falls back to the
 skin's glyph; an icon with no glyph to fall back to, such as one the

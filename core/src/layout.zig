@@ -54,7 +54,6 @@ fn placeInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     roundLengths(Ui, frame);
     sizeEverything(Ui, ui, frame);
     runPass(Ui, .position, positionInSteps, .{ Ui, ui, frame });
-    if (Ui.has_text and stepsAreCells(frame.pixels_per_unit)) @call(.never_inline, standTextsInTheirRows, .{ Ui, frame });
     runPass(Ui, .position, dropSumErrors, .{ Ui, frame });
 }
 
@@ -232,19 +231,6 @@ fn makeRoomForRows(comptime Ui: type, frame: *Ui.Frame) void {
         } else if (loses_top and border.widths.bottom == 0) {
             frame.flags[element].has_line_above = true;
         }
-    }
-}
-
-/// Moves each text down to the row its first line's glyphs fill: the middle one
-/// of the line's. A line of an even number of rows has two, and takes the second
-/// where it was itself centered half a row early.
-fn standTextsInTheirRows(comptime Ui: type, frame: *Ui.Frame) void {
-    const steps: Steps = .of(frame, .y);
-    for (frame.texts[0..frame.text_count]) |*record| {
-        const rows = steps.count(record.metrics.line_height);
-        const is_early = rows > 1 and frame.flags[record.element].half_a_step_early_y;
-        const rows_above = @floor((rows - @as(f32, if (is_early) 0 else 1)) / 2);
-        frame.position[record.element][1] += rows_above / steps.per_unit;
     }
 }
 

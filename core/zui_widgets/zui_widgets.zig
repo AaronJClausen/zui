@@ -1120,6 +1120,8 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                     const box_side = skin.checkboxSide();
                     const side = box_side - 2 * @round(box_side * check_mark_inset_share);
                     var check = sized(withGlyph(skin.styled(.checkbox_mark, state), check_glyph), .{ side, side });
+                    check.text.size = side;
+                    check.text.line_height = side;
                     check.motion = .{ .tween = tokens.motion.check };
                     break :mark check;
                 },
@@ -3931,11 +3933,13 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
 
         /// The design's check icon, else a path where the context draws
         /// paths, else the skin's glyph, grown to `grown` of `mark`'s size.
+        /// A terminal has no icon font, so among its cells it is the glyph.
         fn checkMark(self: Self, ui: *Ui, mark: SkinStyle, box_side: f32, grown: f32) void {
             var look = mark;
             look.text.color = faded(mark.text.color, grown);
-            look.text.size = mark.size[0];
-            look.text.line_height = mark.size[0];
+            const steps_per_unit = ui.pixelsPerUnit();
+            const draws_cells = steps_per_unit[1] < steps_per_unit[0];
+            if (draws_cells and look.glyph.len != 0) return centeredText(ui, look.glyph, singleLine(look.text), .both);
             if (comptime Ui.RenderCommand.draws_paths) if (self.iconGlyph(.check) == null) return drawCheckPath(ui, look, box_side, grown);
             const scale = if (Ui.draws_transforms) grown else 1;
             const effects: Ui.Effects = .{ .transform = .{ .scale = @splat(scale) } };

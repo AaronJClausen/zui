@@ -751,6 +751,30 @@ test "a checked box draws the design's check icon and no filled shape, where pat
     try expectCheckedBoxDrawsOnlyItsCheck(PathLoweringUi, true, .icon_font_glyph);
 }
 
+test "a checked box among a terminal's cells draws the check character, though the design has an icon font" {
+    var design = zui_design.default;
+    design.icons = lettered_icons;
+    design.type.fonts.icons = icon_font;
+    var resolved: zui.design.Tokens(Ui, void) = .{};
+    _ = zui_design.resolve(design, .{ .theme = .dark, .factors = zui_design.default.factors }, &resolved);
+    const Checked = struct {
+        widgets: Widgets,
+        checked: bool = true,
+
+        fn declare(app: *@This(), ui: *Ui) void {
+            _ = app.widgets.checkbox(ui, .of("checked"), "", &app.checked, .{ .label = "Box" });
+        }
+    };
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    fixture.driver.scale = .{ 1.0 / 8.0, 1.0 / 16.0 };
+    var app: Checked = .{ .widgets = .{ .skin = .{ .tokens = &resolved } } };
+    const frame = try fixture.driver.frame(&app, Checked.declare, &.{});
+    try testing.expect(textCommand(frame, "\u{2713}") != null);
+    try testing.expectEqual(null, textCommand(frame, "*"));
+}
+
 test "a checked box without the icon font draws a check as a path where paths are drawn, and the check character elsewhere" {
     try expectCheckedBoxDrawsOnlyItsCheck(PathDrawingUi, false, .path);
     try expectCheckedBoxDrawsOnlyItsCheck(Ui, false, .fallback_glyph);

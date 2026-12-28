@@ -89,15 +89,14 @@ scrolls away:
 **Spec.** §8.2, §9, §16.4.
 
 **Status.** Built; what remains is the owner's look at the tour's dumps
-and the test card's terminal snapshots, and the orchestrator's gate. A
-line takes one row in every design, and no screen is taller than before
+and the test card's terminal snapshots. A line takes one row in every
+design, and no screen is taller than before
 `16-defects:93-systemic-snapping` (the table above).
 `core/src/tests/snapping.zig` holds the lines of a caption, a label,
 body, code and numeric text and a headline to a row among cells and to
 their declared height on a grid of pixels, and `zui_widgets_views`'
 tests a port to its name's row. The test card's seven terminal snapshots
 are approved again: at rest it shows "row 4" and "This line is longer
-than". None of its images of a grid of pixels changed.
-`standTextsInTheirRows` in `core/src/layout.zig`, which moves a text
-whose line is several rows tall, now finds none and can go; it is left
-while other work is in the core.
+than". None of its images of a grid of pixels changed. The pass that
+moved a text down among the several rows of its line is gone, since a
+line has one.
