@@ -49,7 +49,7 @@ any target that has the inspector.
 
 **Done when.**
 
-- [ ] §19.7 says all of the above, and every later item of the group
+- [x] §19.7 says all of the above, and every later item of the group
   names the part it builds
 - [ ] the owner has read it, with a drawing of the window
 
@@ -57,4 +57,35 @@ any target that has the inspector.
 
 **Spec.** §19.7.
 
-**Status.** Not started.
+**Status.** Written; it waits for the owner to read it. SPEC.md §19.7
+has twelve parts, a table of which item builds each, a drawing of the
+window and one of it docked, and the copied text for two elements of the
+tour, one of them without an id. The numbers in the drawings and the
+example are illustrations, not measured. No code changed, so nothing was
+tested or measured; §19.7.11 says what each later item measures.
+
+What was chosen, and why:
+
+- **On in Debug by an option of its own,** `-Dzui-inspector`, which also
+  keeps the names of ids, as `-Dzui-agent` does. `-Dzui-debug` stays
+  what turns on the check of input queries.
+- **A context of its own type** for the inspector's window, since the
+  application's would reserve its limits again and need its sources.
+- **Docked, it covers the edge** and does not narrow the application,
+  whose layout would then be another one. A target compiles one form.
+- **Picking lasts until it is ended,** since several elements are often
+  chosen. The application keeps getting hovers and the wheel, and no
+  presses. Shift+F12 starts it from the keyboard.
+- **A transparent layer hides nothing** from the picker, since the
+  element seen is what is asked for.
+- **Marks are drawn from the frame before,** with one more frame after a
+  marked element moves, since they are declared before the layout runs.
+- **An element without an id is copied as `#=` and its internal id's
+  hash,** which §19.14.4's grammar already has, with its place under the
+  nearest named element for a person.
+- **A color's role needs the application's tokens,** which it may offer
+  by `zuiTokens`; without them the hex stands alone.
+- **No budget for an open inspector** until its parts are measured.
+
+Source lines and streams stay open (§19.7.12). What remains is the
+owner's reading.

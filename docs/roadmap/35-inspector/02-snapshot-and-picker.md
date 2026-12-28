@@ -21,7 +21,8 @@ is really under the pointer.
 - `Snapshot`, apart from the view: every element with its parent,
   subtree, rectangle, clip, transform and configs, fixed at `init`, what
   does not fit counted.
-- `ElementView` gains the resolved clip and the transform.
+- `ElementView` gains the resolved clip, the space its transforms put it
+  in and its stacking context, worked out when asked.
 - A picker that answers in the order things are painted, through clips
   and transforms, and lists all the elements under a point from the
   innermost out.
@@ -39,6 +40,7 @@ is really under the pointer.
 
 **Waits for** `35-inspector:01-inspector-in-spec`.
 
-**Spec.** §19.7.
+**Spec.** §19.7.2, §19.7.3 and their limits (§19.7.9); §8.3 and §8.4,
+whose rules the clip, the space and the paint order follow.
 
 **Status.** Not started.

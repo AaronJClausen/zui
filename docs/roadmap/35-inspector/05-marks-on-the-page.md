@@ -44,6 +44,7 @@ tree.
 
 **Waits for** `35-inspector:04-own-window`.
 
-**Spec.** §19.7.
+**Spec.** §19.7.6, and picking in §19.7.7: its hover, right click and
+Escape, and what the application is given meanwhile.
 
 **Status.** Not started.

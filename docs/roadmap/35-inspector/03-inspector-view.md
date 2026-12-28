@@ -25,9 +25,10 @@ A tree that starts closed, beside a details pane that never moves.
   a line that identifies the element and its path; the box, drawn to
   scale with its padding, gap and size; the layout in words ("a row, its
   children 8 apart, centered"); its styling with each color as a swatch,
-  its role where known, and its corners, border, effects and text style;
-  its floating, scroll and transform; and its semantics. A value left at
-  its default is folded away.
+  its role where the application offers its tokens (`zuiTokens`), and
+  its corners, border, effects and text style; its floating, scroll and
+  transform; and its semantics. A value left at its default is folded
+  away.
 - It follows the pointer until an element is chosen, and then stays with
   that one.
 - **Diagnostics** as a list of their own with a count on its tab.
@@ -49,6 +50,7 @@ A tree that starts closed, beside a details pane that never moves.
 
 **Waits for** `35-inspector:02-snapshot-and-picker`.
 
-**Spec.** §19.2.1, §19.7.
+**Spec.** §19.7.4, and its compile errors (§19.7.10); §19.2.1 for
+`tree`.
 
 **Status.** Not started.

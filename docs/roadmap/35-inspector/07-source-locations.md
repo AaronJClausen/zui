@@ -40,6 +40,6 @@ owner has read it (open decision 13).
 
 **Waits for** `35-inspector:02-snapshot-and-picker`.
 
-**Spec.** §19.7, §22.
+**Spec.** §19.7.12, which leaves it open, and §22.
 
 **Status.** Not started.

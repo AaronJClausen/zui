@@ -12,9 +12,9 @@ application's window alone.
 - A window is opened from `zuiLoader`, not while declaring, which panics
   (`core/zui_app/zui_app.zig:1508`). Opening one on a host that holds
   one is a compile error (`:515`).
-- Both windows have one `Ui` type (`:1786`), so the inspector's would be
-  reserved at the tour's own limits. How much that is, is measured
-  first.
+- Every window of an application has one `Ui` type (`:1786`), so a
+  window of the application's own would reserve its limits again and
+  need its sources.
 - A window is redrawn when it is due (`:1174`), so a new snapshot must
   wake it.
 
@@ -23,10 +23,20 @@ application's window alone.
 - `zui_app` opens, feeds and closes the inspector for any application
   whose build asks for it, so that none writes the wiring, and the
   tour's own goes.
+- `-Dzui-inspector`, on by default in Debug, which also keeps the names
+  of ids, passed on by every package on core as `-Dzui-debug` is, and
+  its row in SPEC.md §3.4.
+- The inspector's window has a context of a type of its own, with no
+  sources and with limits sized for the view, which the session and the
+  render thread's queue hold beside the application's. Its memory is
+  measured.
+- `Options.inspector`: the key, the key that picks, whether it starts
+  open, its size and its edge; both keys kept from the application.
 - It publishes a snapshot when a frame changed what is shown, and an
   idle application leaves both windows idle.
-- Its size and place are remembered; closing the application's last
-  window closes it.
+- Its size and place are remembered, the place where the system lets a
+  program place its windows, by a field §16.3's `WindowOptions` gains;
+  closing the application's last window closes it.
 - On the web and in the terminal the same view is docked to an edge that
   the user picks.
 
@@ -42,6 +52,7 @@ application's window alone.
 
 **Waits for** `35-inspector:03-inspector-view`.
 
-**Spec.** §15.4, §19.5, §19.7.
+**Spec.** §19.7.1, §19.7.5, the two keys of §19.7.7, §19.7.10 and
+§19.7.11; §3.4, §15.4, §16.3, §19.5.
 
 **Status.** Not started.

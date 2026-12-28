@@ -30,7 +30,8 @@ needs to find them in the code and understand them.
 - Text typed into a field is left out unless the user asks, and a
   password's always.
 - If `29-agents:02-attach-and-outline` has landed, its formatter is
-  used; if not, this item writes it where that one will take it.
+  used; if not, this item writes it in `zui_testing`, beside `Selector`,
+  where that one will take it.
 
 **Done when.**
 
@@ -44,6 +45,7 @@ needs to find them in the code and understand them.
 
 **Waits for** `35-inspector:05-marks-on-the-page`.
 
-**Spec.** §19.7, §19.14.3, §19.14.4.
+**Spec.** §19.7.8, and choosing several in §19.7.7; §19.14.3 and
+§19.14.4, whose grammar it writes.
 
 **Status.** Not started.

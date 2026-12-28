@@ -10021,14 +10021,628 @@ while (try client.frame(&host, &renderer)) {}
   application has closed its end, so no frame is written into a closed
   connection.
 
-### 19.7 `zui_debug`
+### 19.7 `zui_debug` *(planned: stage 35)*
 
-An inspector over `Frame.inspect`: the element tree, the hovered element
-and its configs, and the frame's diagnostics, lowerings and fallbacks in
-effect. Over the wire it runs in another process. An application on
-`zui_app` hands it each frame from `zuiObserve`. It shows no times: each
-zone's time, with every other cost of a frame, is seen in the viewer of
+The inspector: what an application's frame is made of, seen by a person
+while the application runs, in a window beside it. It shows the tree of
+elements, describes the one under the pointer or chosen, draws marks
+over the application's window, and copies elements in a form that a
+person or an agent can find in the code. It shows no times: each zone's
+time, with every other cost of a frame, is seen in the viewer of
 `zui_stats`, in another process (§19.18.8).
+
+**Until it is replaced,** `zui_debug.Inspector(Ui)` is a panel floating
+over the application's right edge, which the application declares itself
+and hands each frame from `zuiObserve`: the tree, the hovered element
+and its configs, the frame's diagnostics, lowerings and fallbacks, and
+the zone times of `zui_debug.ZoneTimer`, which
+`32-stats:09-tour-without-readout` removes. The rest of this section is
+the design that takes its place.
+
+| Part | Built by |
+|---|---|
+| the snapshot and picking (§19.7.2, §19.7.3) | `35-inspector:02-snapshot-and-picker` |
+| the view (§19.7.4) | `35-inspector:03-inspector-view` |
+| the build option, the window, its docked form and the keys (§19.7.1, §19.7.5, §19.7.7) | `35-inspector:04-own-window` |
+| the marks, and picking from the page (§19.7.6, §19.7.7) | `35-inspector:05-marks-on-the-page` |
+| choosing several, and the copied text (§19.7.7, §19.7.8) | `35-inspector:06-copy-elements` |
+| what is open (§19.7.12) | `35-inspector:07-source-locations`, `35-inspector:08-stream-capture` |
+
+In the module graph (§3.3), `zui_debug` names `zui_widgets`,
+`zui_widgets_data` and `zui_widgets_views`, whose components it is drawn
+with, `zui_design`, whose default design it wears, and `zui_testing`,
+whose `Selector` checks the selectors it copies; `zui_app` names
+`zui_debug`. It compiles for `wasm32-freestanding` and opens nothing
+itself. The inspector of another process over the wire is
+`13-later:03-remote-inspector`, which would send the snapshot.
+
+#### 19.7.1 What a build contains
+
+`-Dzui-inspector`, an option as those of §3.4 are, is on by default in
+Debug and off in ReleaseSafe, ReleaseFast and ReleaseSmall. Given
+explicitly, it builds in any mode.
+
+- **With it,** `zui_debug.enabled` is true, and `zui_app` opens, feeds
+  and closes the inspector of any application, which writes nothing for
+  it.
+- **Ids keep their names,** as with `-Dzui-agent` (§19.14.1), so an
+  element is `#dashboard.copy` and not a number. The names alone are
+  kept: the check of input queries stays `-Dzui-debug`'s (§11.3).
+  `Id.dynamic` keeps none.
+- **Without it,** `zui_debug.enabled` is false, `zui_app` has no field,
+  branch or key for it, and nothing of the module but its `Config` is
+  analyzed.
+- **An application whose context has no text contract** has no
+  inspector, since nothing could draw it; `zui_app` says so once at
+  start, and it is not an error.
+
+An application may change the capacities, as it may `zui_agent`'s:
+
+```zig
+pub const Config = struct {                 // in zui_debug; an application's `pub const inspector`
+    max_elements: ?u32 = null,              // null: the context's own limit; 1 to 1 << 20
+    max_configs: ?u32 = null,               // of each kind, as decorations; null: max_elements
+    max_text_bytes: u32 = 256 * 1024,       // names, texts and labels in a snapshot; 1024 to 1 << 26
+    max_text_per_element: u16 = 256,        // 16 to 4096
+    max_chosen: u16 = 64,                   // 1 to 1024
+    max_marks: u16 = 512,                   // elements marked at once; 1 to 4096
+    max_copied_bytes: u32 = 64 * 1024,      // 1024 to 1 << 24
+    commit: []const u8 = "",                // named in the copied text; empty: the one a profiled build is stamped with, if any
+};
+```
+
+#### 19.7.2 The snapshot
+
+Everything the inspector shows is read from one bounded copy of a frame,
+never from the frame. It holds no pointer into the application, so it
+outlives the frame, and could be sent to another process: names and
+texts are spans of its own bytes, colors are `zui.ExtendedColor`, which
+gives back every 8-bit color exactly, and a font, a material or a custom
+payload is the text Zig's `{any}` writes for it.
+
+```zig
+pub const Snapshot = struct {
+    frame: u64,                             // Frame.number
+    window: zui.WindowId,
+    params: zui.FrameParams,
+    environment: zui.Environment,
+    diagnostics: zui.Diagnostics,           // §17.2; its source's name is `refusing_source` here
+    refusing_source: Span,
+    elements: []Element,                    // in declaration order, the root first
+    spaces: []Space,
+    decorations: []Decoration,              // these five hold an entry for each element that declares one
+    effects: []Effects,
+    floatings: []zui.Floating,
+    contents: []Content,
+    semantics: []Semantics,                 // role, label, value and state; empty without features.semantics
+    text: []u8,
+    left_out: LeftOut,
+
+    pub fn init(gpa: std.mem.Allocator, limits: SnapshotLimits) error{OutOfMemory}!Snapshot
+    pub fn deinit(self: *Snapshot, gpa: std.mem.Allocator) void
+    pub fn take(self: *Snapshot, ui: anytype, frame: anytype, window: zui.WindowId, omitted: []const zui.Id) void // omitted: subtrees left out, as the marks'
+    pub fn bytes(self: *const Snapshot, span: Span) []const u8
+    pub fn indexOf(self: *const Snapshot, id: u64) ?u32
+    pub fn fingerprint(self: *const Snapshot) u64          // of everything but `frame` and `params'` times
+    pub fn pick(self: *const Snapshot, point: [2]f32) ?u32 // §19.7.3
+    pub fn allAt(self: *const Snapshot, point: [2]f32, into: []u32) []const u32
+};
+pub const Element = struct {
+    id: u64,                                // an internal one too, from its parent and place (§10.2)
+    name: Span,                             // empty for an id that keeps none
+    kind: enum(u8) { root, box, text, image, custom, stream },
+    parent: ?u32,                           // null for the root
+    subtree_end: u32,                       // one past the last element inside it
+    depth: u16,
+    rect: zui.Rect,                         // as laid out, before any transform
+    hit_rect: zui.Rect,
+    clip: ?zui.Rect,                        // what the clips inside its space leave of it; null: nothing there cuts it
+    space: ?u32,                            // into `spaces`; null: the window's
+    context: u32,                           // the element that starts the stacking context it paints in (§8.4)
+    z: i16,                                 // its context's, among those of the one around it
+    paint_order: u32,                       // the last painted has the highest
+    min_size: [2]f32,
+    content_size: [2]f32,
+    scroll_offset: [2]f32,
+    flags: zui.ElementFlags,
+    layout: zui.Layout,
+    decoration: ?u32,                       // these five index the slices above; null: none, or no room
+    effects: ?u32,
+    floating: ?u32,
+    content: ?u32,
+    semantics: ?u32,
+};
+pub const Space = struct {                  // one for each element with a transform
+    parent: ?u32,                           // the space around it; null: the window's
+    to_window: zui.Affine,                  // every transform around a point of it, and its own
+    from_window: ?zui.Affine,               // null when it is flattened, so nothing in it is under a point
+    clip: ?zui.Rect,                        // the clips around its element, in the parent space
+};
+pub const Span = struct { start: u32 = 0, len: u32 = 0 };
+pub const LeftOut = struct { elements: u32 = 0, configs: u32 = 0, text_bytes: u32 = 0 };
+pub const SnapshotLimits = struct { max_elements: u32, max_configs: u32, max_text_bytes: u32, max_text_per_element: u16 };
+```
+
+- **The configs** are the core's own types where those hold no pointer.
+  `Decoration` and `Effects` are `zui.Decoration` and `zui.Effects` in
+  `zui.ExtendedColor`, a material in them a `Span`; `Semantics` is the
+  node's role, label, value and state, its strings spans; and `Content`
+  is a union of a text with its style and the span of its bytes, an
+  image, a stream, and a custom payload's span.
+- **What the core adds.** `Frame.inspect`'s view gains `clip`, `space`
+  (the nearest element, itself included, that declares a transform) and
+  `context`, and `Frame.spaceOf(index)` the `Space` of such an element.
+  They are worked out when asked, from what the frame already keeps and
+  by the rules emission follows (§8.3, §8.4), so a frame nobody inspects
+  does no work for them.
+- **An element is the same one in the next frame** when its id is. One
+  that declares no id has the internal id its parent and place give it,
+  so it is known while it keeps its place. Of elements that repeat an
+  id, the first is meant.
+- **What does not fit is counted.** An element past `max_elements` is
+  left out with everything inside it, one past `max_configs` loses that
+  config, and a text is cut at a character; `left_out` counts each, and
+  the window says "412 of 5,120 elements kept". Nothing is allocated
+  after `init`.
+- **It is taken only while the inspector is open,** in the turn that
+  drew the frame, after `zuiObserve` and before the frame is submitted.
+  One is kept, since both windows are declared on the same thread.
+
+#### 19.7.3 Picking
+
+`pick` gives the element seen at a point of the window, and `allAt`
+every element there, from the innermost out, as many as `into` holds.
+
+1. **Where it is painted.** The point is taken into each element's space
+   by `from_window`. The element is there when its `rect` and `clip`
+   hold the point in its own space, and the `clip` of that space and of
+   each around it hold it in theirs. So what is scrolled away or cut off
+   is not found, and what is moved, turned or scaled is found where it
+   is seen.
+2. **In paint order,** the last painted first: by stacking context and
+   `z` as §8.4 orders them, and inside one by declaration, so a child
+   comes before its parent.
+3. **What shows nothing hides nothing.** A stacking context that draws
+   nothing at the point, as a transparent layer over the whole window
+   does, comes after every one that does. Inside a context, an element
+   that draws nothing is still found, since a row's gap belongs to the
+   row.
+
+It answers what is seen, not what would be pressed: an element that lets
+the pointer through is found, and rounded corners count as square ones.
+What would be pressed is a mark (§19.7.6).
+
+#### 19.7.4 The window
+
+```text
+┌─ Inspector: zui tour (zui_host, gpu) ─────────────────────────────────────────────────────┐
+│ [◎ Pick]   Window [main ▾]   Theme [System ▾]   Text [100% ▾]                    [Copy ▾] │
+│ Marks  [Borders] [Direction] [Layout] [Spacing] [Alignment] [Transforms] [Clips] [Hits]   │
+│ For    (•) the element   ( ) its children   ( ) everything                                │
+│ [ Elements ]  [ Diagnostics 2 ]                                                           │
+├──────────────────────────────────────────┬────────────────────────────────────────────────┤
+│ [ Search names, kinds and text         ] │ #dashboard.kpi:2       chosen [Follow pointer] │
+│ ▾ root                          1440×900 │ 208×132 at 472,226                             │
+│  ▾ #window                      1440×900 │ #window › … › #dashboard › … › #dashboard.kpis │
+│   ▾ #root                       1440×900 │ ────────────────────────────────────────────── │
+│    ▸ #title_bar                  1440×48 │ Box      ┌──────────── 208 ────────────┐       │
+│    ▾ row                        1440×780 │          │             16              │       │
+│     ▸ #rail                      236×780 │          │  16      176×100       16   │ 132   │
+│     ▾ #stage                    1204×780 │          │             16              │       │
+│      ▾ #content                 1204×780 │          └─────────────────────────────┘       │
+│       ▾ #dashboard              1172×700 │ Layout   a column, its children 12 apart;      │
+│        ▾ #content               1172×760 │          208 wide, as tall as what it holds    │
+│         ▸ #dashboard.greeting    1172×30 │ Style    background ■ #ffffff surface_raised   │
+│         ▾ #dashboard.kpis       1172×132 │          corners 8, a shadow                   │
+│          ▸ #dashboard.kpi:1      208×132 │ Drawn    not floating, scrolled or transformed │
+│ ▌        ▸ #dashboard.kpi:2      208×132 │ Meaning  no semantics                          │
+│          ▸ #dashboard.kpi:3      208×132 │ ▸ 31 values at their defaults                  │
+├──────────────────────────────────────────┴────────────────────────────────────────────────┤
+│ Frame 1,204 of main, 1440×900 at scale 1: 412 elements, all kept                          │
+└───────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+The numbers in the drawings and in the example of §19.7.8 are
+illustrations; the elements, their ids and their layouts are the tour's.
+
+**The view** is `zui_debug.View(Ui)`, declared the same way in a window
+of its own and docked. It is drawn with zui's components on the default
+design, whatever the application's own is, so an application whose
+styling is broken can still be inspected. Its theme and its text size
+are its own.
+
+```zig
+pub fn View(comptime Ui: type) type {
+    return struct {
+        pub fn init(gpa: std.mem.Allocator, comptime config: Config) error{OutOfMemory}!@This()
+        pub fn deinit(self: *@This(), gpa: std.mem.Allocator) void
+        pub fn declare(self: *@This(), ui: *Ui, snapshot: *const Snapshot) Asked
+    };
+}
+pub const Asked = struct {                  // what `zui_app` carries out
+    picking: ?bool = null,
+    marks: ?Marks = null,
+    marked: Marked = .{},                   // .{ .hovered: ?u64, .chosen: []const u64 }
+    inspect_window: ?zui.WindowId = null,
+    copy: ?[]const u8 = null,               // for the clipboard
+    dock: ?Edge = null,
+    close: bool = false,
+};
+pub const Edge = enum { left, right, top, bottom };
+```
+
+- **The tree** starts closed but for its root. A row is its kind's icon,
+  or the kind's word where the fonts hold no icon, its name, else its
+  kind, the start of its text dimmed, and its size. What is open is kept
+  by id, so it stays open as the application's frames change. The search
+  matches names, kinds and text, and opens the way to what it finds.
+  Only the rows in view are declared. Resting the pointer on a row marks
+  its element in the application's window; clicking it chooses it.
+- **The details pane** stands beside the tree, or beneath it in a window
+  narrower than 640, and takes its size from the divider alone, never
+  from what it describes. Each part has its place in it whatever the
+  element is, and says "none" when there is nothing to say; what does
+  not fit scrolls. The parts, in order: the selector and the path; the
+  box, drawn to scale with its padding, gap and size; its layout in
+  words; its style, each color a swatch with its hex and its role where
+  known, with corners, border, effects and text style; its floating,
+  scroll and transform; its semantics; and the values left at their
+  defaults, folded away.
+- **Whom it describes:** the element under the pointer, in the
+  application's window while picking, or in the tree. Once one is
+  chosen, it stays with that one until *Follow pointer* is pressed. When
+  the chosen element is no longer declared, the last that was known
+  stays, under "not in this frame".
+- **A color's role** is known when the application offers its tokens,
+  `pub fn zuiTokens(app: *const App) *const zui.design.Tokens(Ui, ExtraRoles)`,
+  an optional declaration that `zui_app` reads. The roles whose color in
+  the element's state is that color are listed, three at most. Without
+  it, or when none matches, the hex stands alone.
+- **Diagnostics** is a list of its own, its count on the tab: each limit
+  exceeded with what was needed, refused publishes, repeated ids, an
+  unbalanced tree and, with `-Dzui-debug`, the input queries that can
+  never answer, each with its element where one is known, which a click
+  chooses. Lowered commands, clamped colors and the fallbacks of
+  `zui_app`'s report (§16.6) follow, and are not counted.
+- **The toolbar** holds *Pick*, the window inspected when there are
+  several, the theme and text size, the marks and what they are drawn
+  for, and *Copy*.
+
+#### 19.7.5 Opening and feeding it
+
+`zui_app` does all of it:
+
+```zig
+pub const Options = struct {
+    ...
+    inspector: InspectorOptions = .{},      // in a build with the inspector; naming it in any other is a compile error
+};
+pub const InspectorOptions = struct {
+    key: ?zui.Chord = .{ .key = .f12 },     // opens and closes it; null: none
+    pick_key: ?zui.Chord = .{ .key = .f12, .modifiers = .{ .shift = true } }, // opens it if need be, and starts or ends picking
+    open: bool = false,                     // open from the first frame
+    size: [2]u32 = .{ 960, 720 },           // the first time it opens
+    dock: zui_debug.Edge = .right,          // where a host holds one window
+};
+```
+
+```zig
+var options: zui_app.Options = .{ .title = "Harbor" };
+if (zui_debug.enabled) options.inspector.open = arguments.inspect;
+```
+
+- **A window of its own** where the host opens many
+  (`zui_capabilities.windows` is `.many`). `zui_app` opens it between
+  frames, whether or not the application's `zuiDeclare` takes a
+  `zui.WindowId`. No hook of the application is called for it, it is
+  never listed as one of the application's windows, and it takes none of
+  `zui_app.max_windows`, though it does take one of the host's. When the
+  host refuses it, the application runs on and `Options.notify` is told
+  once: `.inspector_not_opened: zui.OpenWindowError`.
+- **Its context is its own** (§15.4), of a type of its own: the
+  application's renderer, text contract and color type, so the same
+  renderer draws it, with no sources and with limits sized for the view,
+  whatever the application's are. It shares nothing with the
+  application's context but the thread and the snapshot.
+- **Feeding it.** After each frame of the window inspected, `zui_app`
+  takes the snapshot, and makes the inspector's window due only when its
+  `fingerprint` changed. The inspector's window is drawn at most once a
+  display frame, by its own frame clock.
+- **Both idle.** The inspector asks for no frame of the application's
+  but when what is marked, picked or shown by a mark changes, and once
+  more after a frame that moved a marked element (§19.7.6). An
+  application that waits leaves both windows waiting: neither asks for a
+  frame, and nothing polls.
+- **Several windows.** It inspects the window its key was pressed in,
+  and the toolbar changes to another; while picking, it follows the
+  pointer to the window it is over. It never inspects itself.
+- **Closing.** Closing the inspector ends picking, takes the marks away
+  and frees its context and snapshot, and the application goes on.
+  Closing the application's last window closes the inspector, so `run`
+  returns.
+- **What it remembers.** What is open, chosen and marked is kept while
+  the application runs. Its size, theme, text size, divider and docked
+  edge are kept between runs, for every application together, in
+  `$XDG_STATE_HOME/zui-inspector/window.zon`, or
+  `%LOCALAPPDATA%\zui-inspector\window.zon` on Windows; a file that
+  cannot be read or written changes nothing else. Its place is kept too
+  where the system lets a program place its windows, which Wayland does
+  not: `35-inspector:04-own-window` adds the place to §16.3's
+  `WindowOptions`. In a browser nothing is kept between runs.
+
+**Docked,** where a host holds one window, as the web's and the
+terminal's do. The same view is declared in the application's own
+context, after `zuiDeclare` returns, floating over an edge the user
+picks, and is as deep as they drag it:
+
+```text
+┌───────────────────────────────────────────────────────────────────────────────────────────┐
+│ ⚓ Berthline  Port of Saltmere ▾   [ Search vessels, berths, commands… ]             06:12 │
+├──────────────┬────────────────────────────────────────────────────────────────────────────┤
+│   Dashboard  │  ┌ In port ────┐ ┏ Waiting ━━━━┓ ┌ Berth use ──┐ ┌ Crane moves ┐           │
+│   Harbour    │  │ 4           │ ┃ 3           ┃ │ 67 %        │ │ 84 /h       │           │
+│   Schedule   │  └─────────────┘ ┗━━━━━━━━━━━━━┛ └─────────────┘ └─────────────┘           │
+╞══════════════╧════════════════════════════════════════════════════════════════════════════╡
+│ [◎ Pick] [Marks ▾] [Elements] [Diagnostics 2] [Copy ▾]               Dock [Bottom ▾]  [×] │
+├──────────────────────────────────────────┬────────────────────────────────────────────────┤
+│ [ Search names, kinds and text         ] │ #dashboard.kpi:2       chosen [Follow pointer] │
+│         ▾ #dashboard.kpis       1172×132 │ 208×132 at 472,226                             │
+│          ▸ #dashboard.kpi:1      208×132 │ Layout   a column, its children 12 apart;      │
+│ ▌        ▸ #dashboard.kpi:2      208×132 │          208 wide, as tall as what it holds    │
+│          ▸ #dashboard.kpi:3      208×132 │ Style    background ■ #ffffff surface_raised   │
+└──────────────────────────────────────────┴────────────────────────────────────────────────┘
+```
+
+It covers what lies beneath it, and does not make the application's
+layout narrower: a layout inspected at another size than its own would
+be another layout. The user moves it to another edge to see beneath it.
+Its elements and text count against the application's limits, after the
+application's own, so what does not fit is the inspector's, and it is
+left out of the snapshot. A target compiles one form, the window or the
+docked one, by its host's capabilities.
+
+#### 19.7.6 The marks
+
+What the layout is doing, drawn over the application's window:
+
+```zig
+pub const Mark = enum { borders, direction, layout, spacing, alignment, transforms, clips, hit_areas };
+pub const Marks = struct {
+    shown: std.EnumSet(Mark) = .initEmpty(),
+    scope: enum { element, children, all } = .element,
+};
+```
+
+| Mark | Draws |
+|---|---|
+| `borders` | the box as laid out, a thin line inside its edge |
+| `direction` | an arrow from the first child to the last, along a row or down a column |
+| `layout` | a tag at the box's top leading corner: `row`, `column`, `wrap`, `float` or `scroll`, more than one when it is |
+| `spacing` | the padding as tinted bands along the edges, and each gap as a tinted band with a line through its middle, each with its size |
+| `alignment` | on each axis, a line where the children are aligned: at the start, the middle or the end |
+| `transforms` | the box before, its corners alone, and after, whole, with a tag: `15° 1.2×` |
+| `clips` | the part that the clips around it leave, its corners bracketed, tagged `clip` |
+| `hit_areas` | where it takes a press, a double line, tagged with its size |
+
+- **For what.** `element` is the element hovered and those chosen,
+  `children` each of those and its children, `all` every element of the
+  frame. The element hovered or chosen always has an outline and its
+  selector and size on a tag, whatever is switched on.
+- **Told apart without color.** Each mark has its own line, shape or
+  word, as the table says. A tag or a size that has no room is left out.
+- **Where the element is seen.** A mark is declared inside boxes that
+  repeat the transforms and clips around its element, so it turns,
+  scales and is cut as the element is. `borders` and `clips` are not cut
+  by the clips, so that what is cut off can be seen.
+- **They change nothing of the application's.** They are declared after
+  `zuiDeclare` returns, in one element that floats over the root with
+  `.stack = .frame` above everything, takes no space, lets the pointer
+  through and reports no semantics. The application's commands are those
+  it would have drawn without them, in the same order, and the marks'
+  come after. They take only the elements, text, effects and commands
+  the application left, so past a limit it is a mark that is dropped,
+  and the inspector says how many. The application's `zuiObserve` sees
+  them in the frame.
+- **One frame behind.** Marks are drawn from the snapshot of the frame
+  before. After a frame that moved a marked element, `zui_app` draws one
+  more, so they are right as soon as the application is still.
+
+#### 19.7.7 Keys and presses
+
+- **The two keys are kept from the application.** Before `zuiRecord`,
+  `zui_app` takes the presses, repeats and release of `key` and
+  `pick_key` out of the host's events, as it does the statistics
+  viewer's Ctrl+Shift+F12 (§19.18.7). A key is taken only with exactly
+  its modifiers. Events of another origin (§7.5) are left alone.
+- **Picking** is switched on by *Pick* or `pick_key` and lasts until
+  either is pressed again, Escape is pressed or the inspector closes.
+  Meanwhile, in the application's windows:
+
+| Input | Does |
+|---|---|
+| the pointer moves | marks the element `pick` gives, and describes it unless one is chosen |
+| click | chooses it alone |
+| Shift+click | adds it to those chosen, or takes it away |
+| drag | chooses the outermost elements that lie wholly inside the rectangle; with Shift, adds them |
+| right click, or a long press | opens the tree down to it, scrolls to it and chooses it; again at the same place, its parent, and so on up to the root |
+| Escape | ends picking, and keeps what is chosen |
+
+- **What the application is given while picking.** Moves with no button
+  held, and the wheel, so its hovers and tooltips show and its lists
+  scroll, and every key but Escape. Presses, releases and the moves
+  between them are taken from the record, and so are all of a touch or a
+  pen in contact.
+- **No press is ever cut in two.** Whoever was given a press is given
+  its moves and its release, though picking began or ended in between.
+- **In the tree,** a click chooses one row, Ctrl+click adds or takes
+  away, and Shift+click chooses the rows between. Docked, the view takes
+  its own presses, picking or not.
+- **At most `max_chosen`** are chosen; one more is not added, and the
+  window says so.
+
+#### 19.7.8 The copied text
+
+*Copy* writes what is chosen to the clipboard, in one of three forms.
+Ctrl+C in the inspector copies the first.
+
+| Form | Holds |
+|---|---|
+| for an agent | the text below |
+| the selectors | one selector a line, and nothing else |
+| JSON | all that the text says, as one object |
+
+**For an agent,** plain and short, and in the grammar an agent already
+reads: the elements as §19.14.3's `layout` shows them, each named by a
+selector of §19.14.4 in place of a handle, which only a session has.
+
+```text
+The Open button is not level with its text, and this card looks too tall.
+
+zui tour (zui_host, gpu), Debug, commit 7e16917b
+window main: 1440×900 at scale 1, zoom 1; light, normal contrast, en-US, left to right
+
+1. #dashboard.kpi:2
+   column 208×132 at 472,226 padding 16 gap 12 fixed(208)×fit
+   path: #window/#root/#stage/#content/#dashboard/#content/#dashboard.kpis
+   style: background #ffffff (surface_raised), corners 8, shadow
+   texts: "Waiting", "3"
+
+2. #=91c4e07b5a2d3f68
+   row 692×28 at 266,494 gap 8 align y center grow×fit
+   path: #window/#root/#stage/#content/#dashboard/#content/#dashboard.needs
+   no id: a row, child 3 of 4 of #dashboard.needs
+   texts: "3 berth requests waiting", "Open"
+
+in common: both inside #dashboard
+diagnostics: none
+```
+
+- **The note** is what the user typed beside *Copy*, first and as typed;
+  without one, the text begins with the application.
+- **The application:** `Options.title`, the optimize mode, and the
+  commit when one is known (§19.7.1), then the window as §19.14.3's
+  `describe` says it.
+- **Each element,** in tree order: its selector; its line of `layout`;
+  the named elements around it, as a path a selector may take; its style
+  where it differs from the defaults; the first texts inside it; its
+  role, label and state when it declares semantics; and the diagnostics
+  that name it. An element whose id keeps no name also says its kind and
+  its place in the nearest element that has one.
+- **What they have in common:** the nearest named element around all of
+  them, and the values that differ from the defaults and are the same in
+  each. It is left out for one element.
+- **Its selector** is the first of these that matches it alone in the
+  snapshot, which the inspector checks before it writes it:
+  1. its id's name, with its role and label when it has them, as an
+     exported script writes it:
+     `#dashboard.copy&button["Copy summary"]`;
+  2. its name alone: `#dashboard.kpis`;
+  3. its role and label: `button[Open]`;
+  4. its name and its place among those of the name, in tree order:
+     `#dashboard.kpi:2`, as an indexed id is named;
+  5. its id's hash, `#=91c4e07b5a2d3f68`, which an element with no id of
+     its own keeps while it keeps its place, with `:n` where the id is
+     repeated.
+- **What was typed is left out.** A text inside a node whose role is
+  `text_field` or `search_field`, and that node's value, are written
+  `(12 characters typed, left out)` unless the user ticks *Include typed
+  text*. What a concealed field holds (§13.5) is never written, and
+  neither is its length. In a context without `features.semantics`
+  nothing says which element is a field, so every text inside a
+  focusable element is left out, a button's label with it, until the box
+  is ticked.
+- **JSON** holds `note`, `application`, `window`, `elements`, `common`
+  and `diagnostics`, each left out when empty. An element holds
+  `selector`, `path`, `kind`, `rect` (`[x, y, width, height]`),
+  `layout`, `style`, `place`, `semantics`, `texts` and `diagnostics`:
+
+```json
+{"selector":"#dashboard.kpi:2","path":["#window","#root","#stage","#content","#dashboard","#content","#dashboard.kpis"],"kind":"box","rect":[472,226,208,132],"layout":{"direction":"column","padding":16,"gap":12,"width":"fixed(208)","height":"fit"},"style":{"background":{"color":"#ffffff","roles":["surface_raised"]},"corners":8,"shadow":true},"texts":["Waiting","3"]}
+```
+
+The writer of a `layout` line and the search for a selector are
+`zui_testing`'s, beside `Selector`, so `zui_agent` and the inspector use
+one of each and cannot come to disagree. The first of
+`29-agents:02-attach-and-outline` and `35-inspector:06-copy-elements` to
+be built writes them. The text goes to the clipboard through the host's
+service; on a host without one, it is shown selected in the window.
+
+#### 19.7.9 Limits
+
+Every capacity is fixed when the inspector opens, and fails as §17.2
+says: what fits is kept, the rest is counted and shown, and the
+application's frame is never held up or changed.
+
+| Capacity | Default | Past it |
+|---|---|---|
+| `max_elements` | the context's own | an element is left out with everything inside it, counted in `left_out.elements` |
+| `max_configs` | `max_elements` | the element is shown without that config, counted in `left_out.configs` |
+| `max_text_bytes` | 256 KiB | names and texts are cut at a character, counted in `left_out.text_bytes` |
+| `max_text_per_element` | 256 bytes | the text is cut at a character and ends in `…` |
+| `max_chosen` | 64 | no more are chosen, and the window says so |
+| `max_marks` | 512 | the elements hovered and chosen are marked first, then the rest in tree order; the toolbar says how many are not |
+| `max_copied_bytes` | 64 KiB | the text ends at the last whole element that fits, then `and 7 more` |
+
+Memory for the snapshot and the window's context is allocated when the
+inspector opens. When there is none, it does not open, and
+`Options.notify` is told once, `.inspector_out_of_memory`.
+
+#### 19.7.10 Compile errors
+
+Each is pinned by a compile-error case:
+
+- `Options.inspector` in a build without the inspector:
+  `"zui_app: Options.inspector needs -Dzui-inspector, which is on by default in Debug only"`,
+  inside Zig's error for the struct initialization.
+- An application's `inspector` of another type:
+  `"zui_app: demo.App.inspector must be a zui_debug.Config, got comptime_int"`.
+- A capacity out of its range:
+  `"zui_debug: Config.max_chosen must be from 1 to 1024, got 0"`, and in
+  the same words for every capacity of §19.7.1.
+- An application's `zuiTokens` of another type:
+  `"zui_app: demo.App.zuiTokens must be fn (*const demo.App) *const zui.design.Tokens(Ui, ExtraRoles), found fn (*demo.App) u32"`.
+- `View` given a context without text:
+  `"zui_debug: View needs a context with Config.Text, which draws it"`.
+- `View` named in a build without the inspector:
+  `"zui_debug: View needs a build with -Dzui-inspector, which is on by default in Debug only"`.
+
+An application's `inspector` and `zuiTokens` are checked in every build,
+with the inspector off too.
+
+#### 19.7.11 What it costs
+
+- **A build without it:** nothing. The instruction counts and the size
+  of the program are those of a build that never had it.
+- **Built and closed:** each turn, one comparison, and one look at each
+  key event for the two keys; and ids that keep their names. No
+  snapshot, no context and no memory. `counts`, which measures the core
+  without `zui_app`, does not change.
+- **Open:** a snapshot for each frame of the window inspected, one pass
+  over its elements, on the application's thread, and the inspector's
+  own frames there too. So an application is slower while it is
+  inspected, and its times are not to be judged then.
+
+Measured by the item that builds each part: the snapshot's time and
+memory for 1,000 and 10,000 elements
+(`35-inspector:02-snapshot-and-picker`); a frame of the view over 10,000
+elements, all open (`35-inspector:03-inspector-view`); `counts` and the
+program's size with and without it, the window's memory, and what an
+idle application costs with it open (`35-inspector:04-own-window`). No
+budget is set for an open inspector until those are known.
+
+#### 19.7.12 What is open
+
+Two things the inspector could know beyond the frame are the owner's to
+choose (§22; `docs/roadmap/decisions.md`, *Open* 13), after a prototype
+of each. Nothing in this section depends on either.
+
+- **The source line that declared an element**
+  (`35-inspector:07-source-locations`). Until it is settled, the copied
+  text ties an element to the code by its name and path alone. A line
+  would be one more part of the details pane and of the copied text.
+- **The application's log, output and errors**
+  (`35-inspector:08-stream-capture`). They would be a tab beside
+  *Diagnostics*.
 
 ### 19.8 `zui_color`, `zui_icons`
 
