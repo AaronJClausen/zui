@@ -13,6 +13,9 @@ socket, the `outline` and `describe` views, handles, selectors and the
 semantic actions; `zui_app` attaching it at run time;
 `zui-agent start <target>`, which builds a target and runs it with no
 window on the CPU renderer, or with its window, and `zui-agent attach`.
+The writer of a `layout` line and the search for a selector go in
+`zui_testing`, beside `Selector`, unless `35-inspector:06-copy-elements`
+has written them there.
 
 **Done when.**
 

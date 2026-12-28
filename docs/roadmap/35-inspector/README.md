@@ -12,13 +12,14 @@ under the pointer is described in one place that never moves; a right
 click on the application finds its element in the tree; and an agent
 given what was copied finds the code that declared it.
 
-**Status.** Not started.
+**Status.** SPEC.md §19.7 is written and waits for the owner's reading;
+nothing is built.
 
 ## Items
 
 | Item | Status |
 |---|---|
-| `35-inspector:01-inspector-in-spec` The inspector, in the spec | not started |
+| `35-inspector:01-inspector-in-spec` The inspector, in the spec | waiting on the owner's reading |
 | `35-inspector:02-snapshot-and-picker` A snapshot of the frame, and the element under the pointer | not started; waits on `35-inspector:01-inspector-in-spec` |
 | `35-inspector:03-inspector-view` The inspector, built from zui's own components | not started; waits on `35-inspector:02-snapshot-and-picker` |
 | `35-inspector:04-own-window` The inspector in a window of its own | not started; waits on `35-inspector:03-inspector-view` |

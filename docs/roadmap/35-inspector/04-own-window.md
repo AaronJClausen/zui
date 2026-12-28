@@ -25,7 +25,9 @@ application's window alone.
   tour's own goes.
 - `-Dzui-inspector`, on by default in Debug, which also keeps the names
   of ids, passed on by every package on core as `-Dzui-debug` is, and
-  its row in SPEC.md §3.4.
+  its row in SPEC.md §3.4; the edges `zui_app` and `zui_debug` gain in
+  the module graph, in §3.3; and `Options.inspector`, `zuiTokens` and an
+  application's `inspector`, in §19.5.
 - The inspector's window has a context of a type of its own, with no
   sources and with limits sized for the view, which the session and the
   render thread's queue hold beside the application's. Its memory is
@@ -53,6 +55,6 @@ application's window alone.
 **Waits for** `35-inspector:03-inspector-view`.
 
 **Spec.** §19.7.1, §19.7.5, the two keys of §19.7.7, §19.7.10 and
-§19.7.11; §3.4, §15.4, §16.3, §19.5.
+§19.7.11; §3.3, §3.4, §15.4, §16.3, §19.5.
 
 **Status.** Not started.

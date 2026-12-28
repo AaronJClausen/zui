@@ -174,21 +174,21 @@ last package has landed.
 | `16-defects:119-table-columns-line-up` | `core/zui_widgets_data/`, `core/zui_testing/` | | |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
 | `16-defects:105-manifests-table` | `apps/tour/`, `core/zui_widgets/` | | |
-| `16-defects:106-photo-tile-corners` | `apps/tour/` | | |
+| `16-defects:106-photo-tile-corners` | `apps/tour/` | | waiting on the owner: built; the owner's look at the tour's Inspections |
 | `11-polish:105-photos-fill-row` | `apps/tour/` | `16-defects:106-photo-tile-corners` | |
 | `16-defects:107-time-columns-look` | `core/zui_widgets/`, `core/zui_widgets_data/` | | |
 | `11-polish:106-banner-placement` | `core/zui_widgets/`, `apps/tour/` | | |
 | `16-defects:109-drag-cursor` | `SPEC.md`, `core/src/`, `core/zui_widgets_views/`, `hosts/native/`, `apps/tour/` | | |
 | `16-defects:110-steady-field-text` | `core/zui_widgets/` | | |
-| `16-defects:111-system-over-slider` | `SPEC.md`, `core/zui_design/`, `core/zui_appearance/` | | |
+| `16-defects:111-system-over-slider` | `SPEC.md`, `core/zui_design/`, `core/zui_appearance/` | | waiting on the owner: built; the owner's look at the tour's Settings |
 | `16-defects:112-color-picker-clipping` | `core/zui_widgets_data/` | | |
 | `16-defects:113-blank-window-at-launch` | `core/zui_app/`, `hosts/` | | open decision 14: its first slice finds the cause and measures the options; then the owner's choice |
-| `11-polish:107-settings-groups` | `SPEC.md`, `core/zui_design/`, `core/zui_appearance/`, `apps/tour/` | | |
-| `11-polish:108-reduced-motion-words` | `core/zui_appearance/`, `apps/tour/` | `11-polish:107-settings-groups` | |
+| `11-polish:107-settings-groups` | `SPEC.md`, `core/zui_design/`, `core/zui_appearance/`, `apps/tour/` | | waiting on the owner: built; the owner's look at the tour's Settings |
+| `11-polish:108-reduced-motion-words` | `core/zui_appearance/`, `apps/tour/` | `11-polish:107-settings-groups` | waiting on the owner: built; the owner's look at the tour's Settings |
 | `11-polish:109-color-spaces` | `core/zui_color/`, `core/zui_widgets_data/` | `16-defects:112-color-picker-clipping` | |
 | `11-polish:110-adjust-every-color` | `SPEC.md`, `core/zui_design/`, `apps/tour/` | | open decision 15: its first slice compares the ways in images; then the owner's choice |
 | `11-polish:111-field-selection` | `core/src/`, `core/zui_widgets/`, `hosts/` | `16-defects:110-steady-field-text` | |
-| `35-inspector:01-inspector-in-spec` | `SPEC.md` | | |
+| `35-inspector:01-inspector-in-spec` | `SPEC.md` | | waiting on the owner: written; the owner's reading of §19.7 |
 | `35-inspector:02-snapshot-and-picker` | `core/src/`, `core/zui_debug/` | `35-inspector:01-inspector-in-spec` | |
 | `35-inspector:03-inspector-view` | `core/zui_debug/`, `core/zui_widgets_data/` | `35-inspector:02-snapshot-and-picker` | |
 | `35-inspector:04-own-window` | `core/zui_app/`, `core/zui_debug/`, `apps/tour/`, `hosts/`, `examples/template/` | `35-inspector:03-inspector-view` | |

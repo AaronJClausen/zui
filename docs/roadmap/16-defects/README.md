@@ -87,11 +87,11 @@ slices it then.
 | `16-defects:30-windows-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
 | `16-defects:105-manifests-table` The manifests' table sorts by what it shows, and sits clear of the tree | not started |
-| `16-defects:106-photo-tile-corners` A photo's four corners and its rings are the same on every tile | not started |
+| `16-defects:106-photo-tile-corners` A photo's four corners and its rings are the same on every tile | waiting on the owner's look |
 | `16-defects:107-time-columns-look` The time columns belong to their field | not started |
 | `16-defects:109-drag-cursor` The cursor follows the drag, not what is under it | not started |
 | `16-defects:110-steady-field-text` A field's text holds still as the caret moves | not started |
-| `16-defects:111-system-over-slider` System overrides a slider without moving it | not started |
+| `16-defects:111-system-over-slider` System overrides a slider without moving it | waiting on the owner's look |
 | `16-defects:112-color-picker-clipping` The color picker stays inside itself | not started |
 | `16-defects:113-blank-window-at-launch` An application's window opens with its content | not started; open decision 14, its first slice finds the cause and measures |
 | `16-defects:116-ci-job-headroom` CI's jobs fit their ten minutes with room to spare | waiting on CI: three full-matrix runs and the push's own, each whole job under 480 s but for those "not acquired by Runner"; and in a second run, the Weston packages restored from the cache |
