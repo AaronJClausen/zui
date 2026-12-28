@@ -29,6 +29,13 @@ pub const countMisplacements = misplacement.countMisplacements;
 pub const Ink = misplacement.Ink;
 pub const GlyphInk = misplacement.GlyphInk;
 
+const late_moves = @import("late_moves.zig");
+pub const LateMoveKind = late_moves.LateMoveKind;
+pub const LateMove = late_moves.LateMove;
+pub const findLateMoves = late_moves.findLateMoves;
+pub const LateMoveException = late_moves.LateMoveException;
+pub const scrollbar_exceptions = late_moves.scrollbar_exceptions;
+
 pub const CountingAllocator = @import("counting_allocator.zig").CountingAllocator;
 
 pub const expectEach = @import("expect_each.zig").expectEach;

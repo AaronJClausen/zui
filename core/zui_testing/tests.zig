@@ -1404,6 +1404,103 @@ test "a label larger than the box that centers it is misplaced, in a box drawn o
     }
 }
 
+const LateUi = zui.Context(.{ .limits = .{ .max_elements = 32 } });
+
+const LateScreen = struct {
+    const card: zui.Id = .of("late.card");
+    const badge: zui.Id = card.child("badge");
+    const list: zui.Id = .of("late.list");
+
+    ui: LateUi,
+    card_x: f32 = 10,
+    badge_width: f32 = 20,
+    shows_badge: bool = true,
+    row_width: f32 = 40,
+
+    fn frame(screen: *LateScreen) *const LateUi.Frame {
+        const ui = &screen.ui;
+        ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 200, 100 } } });
+        ui.open(.{ .id = card, .floating = .{ .offset = .{ screen.card_x, 10 } }, .layout = .{ .sizing = .{ .width = .fixed(100), .height = .fixed(40) } } });
+        ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(8), .height = .fixed(8) } } });
+        if (screen.shows_badge) ui.box(.{ .id = badge, .layout = .{ .sizing = .{ .width = .fixed(screen.badge_width), .height = .fixed(8) } } });
+        ui.close();
+        ui.open(.{ .id = list, .scroll = .{}, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(50), .height = .fixed(20) } } });
+        ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(50), .height = .fixed(20) } } });
+        ui.box(.{ .id = list.child("below"), .layout = .{ .sizing = .{ .width = .fixed(screen.row_width), .height = .fixed(20) } } });
+        ui.close();
+        return ui.endFrame();
+    }
+};
+
+const LateChange = struct {
+    card_x: f32 = 10,
+    badge_width: f32 = 20,
+    shows_badge: bool = true,
+    row_width: f32 = 40,
+    expected: ?struct { kind: zui_testing.LateMoveKind, part: zui.Id } = null,
+};
+
+test "a late move is a part that appears, vanishes, moves or changes size in sight, measured from what holds it" {
+    for ([_]LateChange{
+        .{},
+        .{ .row_width = 30 },
+        .{ .card_x = 60, .expected = .{ .kind = .moved, .part = LateScreen.card } },
+        .{ .badge_width = 30, .expected = .{ .kind = .resized, .part = LateScreen.badge } },
+        .{ .shows_badge = false, .expected = .{ .kind = .vanished, .part = LateScreen.badge } },
+    }) |change| {
+        var screen: LateScreen = .{ .ui = try .init(testing.allocator, testing.io) };
+        defer screen.ui.deinit(testing.allocator);
+        const first = screen.frame();
+        defer screen.ui.release(first);
+        screen.card_x = change.card_x;
+        screen.badge_width = change.badge_width;
+        screen.shows_badge = change.shows_badge;
+        screen.row_width = change.row_width;
+        const later = screen.frame();
+        defer screen.ui.release(later);
+        const found = try zui_testing.findLateMoves(testing.allocator, first, later);
+        defer testing.allocator.free(found);
+        const expected = change.expected orelse {
+            try testing.expectEqual(0, found.len);
+            continue;
+        };
+        try testing.expectEqual(1, found.len);
+        try testing.expectEqual(expected.kind, found[0].kind);
+        try testing.expectEqual(expected.part.hash, found[0].id);
+
+        if (expected.kind != .vanished) continue;
+        const backwards = try zui_testing.findLateMoves(testing.allocator, later, first);
+        defer testing.allocator.free(backwards);
+        try testing.expectEqual(1, backwards.len);
+        try testing.expectEqual(.appeared, backwards[0].kind);
+    }
+}
+
+fn badgeOf(holder: zui.Id) zui.Id {
+    return holder.child("badge");
+}
+
+test "an exception covers a part alone, all inside it, or a child so named of any element" {
+    var screen: LateScreen = .{ .ui = try .init(testing.allocator, testing.io) };
+    defer screen.ui.deinit(testing.allocator);
+    const frame = screen.frame();
+    defer screen.ui.release(frame);
+    const card = frame.lookup(LateScreen.card.hash).?;
+    const badge = frame.lookup(LateScreen.badge.hash).?;
+    const list = frame.lookup(LateScreen.list.hash).?;
+    const Covered = struct { part: zui_testing.LateMoveException.Part, card: bool, badge: bool };
+    for ([_]Covered{
+        .{ .part = .{ .only = LateScreen.card }, .card = true, .badge = false },
+        .{ .part = .{ .inside = LateScreen.card }, .card = true, .badge = true },
+        .{ .part = .{ .child_of_any = badgeOf }, .card = false, .badge = true },
+    }) |covered| {
+        const exception: zui_testing.LateMoveException = .{ .part = covered.part, .because = "" };
+        try testing.expectEqual(covered.card, exception.covers(frame, card));
+        try testing.expectEqual(covered.badge, exception.covers(frame, badge));
+        try testing.expect(!exception.covers(frame, list));
+    }
+}
+
 const LineBoxInk = struct {
     pub fn inkOf(_: LineBoxInk, bounds: zui.Rect, _: anytype, pixels_per_unit: [2]f32) ?zui_testing.Ink {
         const bottom = (bounds.y + bounds.height) * pixels_per_unit[1];
