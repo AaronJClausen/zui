@@ -60,10 +60,12 @@ fn settledFrames(harness: *tests.Harness(kit), screen: tour.Screen) ![2]*const k
 
 /// Whether rounding alone tells the frames apart, each element between a
 /// parent and its child moving the child by up to half a device pixel, and
-/// those that share its line by some more.
+/// those that share its line by some more. What a view scrolls is not compared
+/// with the view: held at its end, it moves by the rounding of all its rows.
 fn areLaidOutAlike(settled: *const kit.Ui.Frame, unrounded: *const kit.Ui.Frame, scale: f32) bool {
     for (1..settled.elementCount()) |element| {
         const parent = settled.parent[element];
+        if (settled.flags[parent].scrolls(.x) or settled.flags[parent].scrolls(.y)) continue;
         const rounded_between: f32 = @floatFromInt(element - parent);
         for (settled.position[element], settled.position[parent], unrounded.position[element], unrounded.position[parent]) |drawn, drawn_parent, placed, placed_parent| {
             if (@abs((drawn - drawn_parent) - (placed - placed_parent)) * scale > 12 + rounded_between / 2) return false;
