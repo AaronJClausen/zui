@@ -60,8 +60,8 @@ pub fn Using(comptime kit: type) type {
             fn controls(self: *ClickableChaos, ui: *Ui, shell: *const Shell, hovered_card: ?usize) void {
                 const widgets = shell.widgets;
                 const colors = shell.colors;
-                shell.openScrollingCard(ui, .of("clickable_chaos.controls"), "", .{ .width = .fitBetween(controls_least_width, controls_most_width), .height = .grow });
-                defer ui.close();
+                const panel = shell.scrollingCard(ui, .of("clickable_chaos.controls"), "", .{ .width = .fitBetween(controls_least_width, controls_most_width), .height = .grow });
+                defer panel.end(ui);
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 16 } });
                     defer ui.close();

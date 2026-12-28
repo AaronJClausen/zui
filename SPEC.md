@@ -9293,15 +9293,17 @@ A code view's lines are a slice of `[]const u8` or a value with
 surface, each as tall as the role's line. Only the lines in view are
 declared, and one either side, so a view of a million lines declares as
 much as one of a hundred; their numbers stand in a gutter, which stays
-while the lines scroll sideways. It draws the lines in
-`highlighted_lines` in the selection's colors, the current line on the
-secondary container at half its alpha, and before each line the tag of
-its `level`, an error's on the danger's container and a warning's on the
-warning's. While `follow_tail` is true it keeps its last line in sight
-as lines arrive; a scroll up turns it off and shows a "Jump to latest"
-chip, which, as End does, turns it on again. While focused the arrows,
-Page Up and Down, Home and End scroll it. It reports the `scroll_area`
-role, and each line a `label`, selected while highlighted.
+while the lines scroll sideways. A bar along the view's bottom, beside
+the gutter, scrolls them sideways once a line it has shown is wider than
+the view, and the last line then scrolls clear of it. It draws the lines
+in `highlighted_lines` in the selection's colors, the current line on
+the secondary container at half its alpha, and before each line the tag
+of its `level`, an error's on the danger's container and a warning's on
+the warning's. While `follow_tail` is true it keeps its last line in
+sight as lines arrive; a scroll up turns it off and shows a "Jump to
+latest" chip, which, as End does, turns it on again. While focused the
+arrows, Page Up and Down, Home and End scroll it. It reports the
+`scroll_area` role, and each line a `label`, selected while highlighted.
 
 A sparkline draws its values from the lowest at the bottom to the
 highest at the top, as a line 1.5 units thick in the accent over its

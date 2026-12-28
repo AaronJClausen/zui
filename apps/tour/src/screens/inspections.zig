@@ -241,7 +241,6 @@ const claims_shown = 3;
 
 const ids = zui.ids(.{
     "inspections.grid",
-    "inspections.track",
     "inspections.side",
     "inspections.filter",
     "inspections.clear",
@@ -287,7 +286,6 @@ const tile_gap = 8;
 const tile_pitch = thumbnail_height + caption_height + tile_gap;
 const side_width = 300;
 const grid_panel_padding = 4;
-const track_width = 10;
 const picture_height = 190;
 const loupe_size: [2]f32 = .{ 480, 360 };
 
@@ -534,7 +532,8 @@ pub fn Using(comptime kit: type) type {
                 const colors = shell.colors;
                 const list = page.captures();
                 const viewport = ui.rectOf(grid_id) orelse zui.Rect{ .width = 840, .height = 600 };
-                page.columns = @max(1, @as(u32, @intFromFloat((viewport.width - tile_gap) / (thumbnail_width + tile_gap))));
+                const tiles_width = viewport.width - tile_gap - shell.scrollStripRoom(ui);
+                page.columns = @max(1, @as(u32, @intFromFloat(@max(0, tiles_width) / (thumbnail_width + tile_gap))));
                 const columns = page.columns;
                 const total_rows = (list.count() + columns - 1) / columns;
                 const content_height = @as(f32, @floatFromInt(total_rows)) * tile_pitch + tile_gap;
@@ -557,13 +556,13 @@ pub fn Using(comptime kit: type) type {
                 });
                 defer ui.close();
                 {
-                    ui.open(.{
+                    const tiles = shell.scrollPane(ui, .{
                         .id = grid_id,
-                        .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .{ .left = tile_gap, .top = tile_gap } },
+                        .layout = .{ .sizing = .grow_both },
                         .scroll = .{},
                         .semantics = .{ .role = .list_box, .label = shell.message(.inspections_grid_label, .{}) },
-                    });
-                    defer ui.close();
+                    }, .{ .direction = .top_to_bottom, .padding = .{ .left = tile_gap, .top = tile_gap } });
+                    defer tiles.end(ui);
                     if (list.count() == 0) {
                         shell.labelColored(ui, .body, colors.get(.on_surface_muted), shell.message(.inspections_none_held, .{}));
                     }
@@ -582,7 +581,6 @@ pub fn Using(comptime kit: type) type {
                     }
                     ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(@as(f32, @floatFromInt(total_rows - last_row)) * tile_pitch) } } });
                 }
-                scrollTrack(ui, shell, offset, viewport.height, content_height);
                 if (page.loupe_open and list.count() != 0) page.loupe(ui, shell, list.at(page.selected), photos.get(list.at(page.selected).key()));
             }
 
@@ -633,12 +631,12 @@ pub fn Using(comptime kit: type) type {
 
             fn sidePanel(page: *Inspections, ui: *Ui, shell: *const Shell, photos: anytype) void {
                 const colors = shell.colors;
-                ui.open(.{
+                const side = shell.scrollPane(ui, .{
                     .id = ids.@"inspections.side",
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(side_width), .height = .grow }, .child_gap = 12 },
+                    .layout = .{ .sizing = .{ .width = .fixed(side_width), .height = .grow } },
                     .scroll = .{},
-                });
-                defer ui.close();
+                }, .{ .direction = .top_to_bottom, .child_gap = 12 });
+                defer side.end(ui);
                 const list = page.captures();
                 if (list.count() != 0) {
                     shell.openCard(ui, "", .{ .width = .grow });
@@ -658,7 +656,7 @@ pub fn Using(comptime kit: type) type {
                     page.details(ui, shell, capture);
                 }
                 {
-                    ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8 } });
+                    ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = 8 } });
                     defer ui.close();
                     page.bin(ui, shell, clear_bin_id, shell.message(.inspections_verdict_clear, .{}), .clear, .success);
                     page.bin(ui, shell, damage_bin_id, shell.message(.inspections_verdict_damage, .{}), .damage, .warning);
@@ -864,37 +862,6 @@ pub fn Using(comptime kit: type) type {
             defer ui.close();
             picture(ui, shell, ids.@"inspections.ghost".child("picture"), status, .{ 96, 72 }, 4);
             shell.print(ui, .tiny, "{f}", .{capture.container});
-        }
-
-        /// A scrollbar zui does not draw for you.
-        fn scrollTrack(ui: *Ui, shell: *const Shell, offset: f32, visible_height: f32, content_height: f32) void {
-            const colors = shell.colors;
-            const track_id = ids.@"inspections.track";
-            const maximum_offset = @max(1, content_height - visible_height);
-            const track_height = (ui.rectOf(track_id) orelse zui.Rect{ .height = visible_height }).height;
-            const thumb_height = std.math.clamp(track_height * visible_height / @max(1, content_height), 24, @max(24, track_height));
-            const thumb_top = @max(0, track_height - thumb_height) * std.math.clamp(offset / maximum_offset, 0, 1);
-            if (ui.pressed(track_id)) if (ui.pointerLocal(track_id)) |local| {
-                const fraction = std.math.clamp((local[1] - thumb_height / 2) / @max(1, track_height - thumb_height), 0, 1);
-                ui.setScrollOffset(grid_id, .{ 0, fraction * maximum_offset });
-            };
-            ui.open(.{
-                .id = track_id,
-                .interactive = true,
-                .cursor = .resize_vertical,
-                .layout = .{ .sizing = .{ .width = .fixed(shell.tokens.target_floors.get(.pointer)), .height = .grow }, .padding = .{ .right = grid_panel_padding }, .child_alignment = .{ .x = .end } },
-            });
-            defer ui.close();
-            ui.open(.{
-                .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(track_width), .height = .grow } },
-                .decoration = .{ .background = colors.get(.surface_sunken), .corner_radius = .all(track_width / 2) },
-            });
-            defer ui.close();
-            ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(thumb_top) } } });
-            ui.box(.{
-                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(thumb_height) } },
-                .decoration = .{ .background = if (ui.hovered(track_id) or ui.pressed(track_id)) colors.get(.accent) else colors.get(.on_surface_muted), .corner_radius = .all(track_width / 2) },
-            });
         }
     };
 }

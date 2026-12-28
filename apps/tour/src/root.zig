@@ -39,6 +39,7 @@ pub const stage_id = @import("tour.zig").stage_id;
 pub const root_id = @import("tour.zig").root_id;
 pub const rail_screens_id = @import("tour.zig").rail_screens_id;
 pub const rail_id = @import("tour.zig").rail_id;
+pub const telemetry_paused_id = @import("tour.zig").telemetry_paused_id;
 pub const title_bar_id = @import("tour.zig").title_bar_id;
 pub const banner_id = @import("tour.zig").banner_id;
 pub const search_id = @import("tour.zig").search_id;

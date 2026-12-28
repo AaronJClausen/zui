@@ -118,13 +118,13 @@ pub fn Using(comptime kit: type) type {
                     ui.text(view.parameter, .{ .font = shell.fonts.mono, .size = 12 * shell.text_scale, .color = colors.get(.on_surface_muted), .wrap = .none });
                 }
                 const look: Look = .of(view, shell, &self.view_tokens[view_index]);
-                ui.open(.{
+                const pane = shell.scrollPane(ui, .{
                     .id = viewId(view_index),
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(look.gap), .mirrored = if (view.mirrored) .yes else .inherit },
+                    .layout = .{ .sizing = .grow_both, .mirrored = if (view.mirrored) .yes else .inherit },
                     .decoration = .{ .background = look.colors.get(.background), .border = .{ .color = colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8) },
                     .scroll = .{},
-                });
-                defer ui.close();
+                }, .{ .direction = .top_to_bottom, .padding = .all(look.gap) });
+                defer pane.end(ui);
                 self.statement(ui, shell, look, call, view_index);
             }
 

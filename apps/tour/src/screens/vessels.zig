@@ -939,8 +939,8 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn history(page: *const Vessels, ui: *Ui, shell: *const Shell, entry: Entry) void {
-                ui.open(.{ .id = history_id, .semantics = .{ .role = .group, .label = shell.message(.vessels_history_label, .{}) }, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 4 }, .scroll = .{} });
-                defer ui.close();
+                const events = shell.scrollPane(ui, .{ .id = history_id, .semantics = .{ .role = .group, .label = shell.message(.vessels_history_label, .{}) }, .layout = .{ .sizing = .grow_both }, .scroll = .{} }, .{ .direction = .top_to_bottom, .padding = .{ .right = shell.widgets.scrollbarRoom(ui) }, .child_gap = 4 });
+                defer events.end(ui);
                 if (!entry.isLive()) {
                     shell.label(ui, .body, shell.message(.vessels_no_call, .{}));
                     return;

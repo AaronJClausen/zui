@@ -37,6 +37,7 @@ const compass_points = [_][]const u8{ "N", "NE", "E", "SE", "S", "SW", "W", "NW"
 
 const ids = zui.ids(.{
     "root",
+    "window",
     "title_bar",
     "port",
     "search",
@@ -115,6 +116,7 @@ pub const view_options_id = ids.view_options;
 pub const view_options_panel_id = ids.@"view_options.panel";
 pub const strip_id = ids.strip;
 pub const status_bar_id = ids.status_bar;
+pub const telemetry_paused_id = ids.@"status.telemetry_paused";
 pub const diagnostics_warning_id = ids.@"status.diagnostics";
 pub const port_status_ids = [_]zui.Id{ ids.@"status.connection", ids.@"status.vessels", ids.@"status.grid" };
 pub const scenario_dropdown_id = ids.@"banner.scenario";
@@ -426,7 +428,10 @@ pub fn Tour(comptime kit: type) type {
             tour.countRequests(&frame_shell);
             tour.handleShortcuts(ui);
 
-            ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .mirrored = tour.rootMirrored() }, .decoration = .{ .background = frame_shell.windowBackground() } });
+            // The bars are as wide as what they hold, so in a window narrower
+            // than they are, all of it scrolls sideways.
+            ui.open(.{ .id = ids.window, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .mirrored = tour.rootMirrored() }, .scroll = .{ .horizontal = true, .vertical = false } });
+            ui.open(.{ .id = ids.root, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .{ .bottom = frame_shell.sidewaysStripRoom(ui, ids.window, ids.root) } }, .decoration = .{ .background = frame_shell.windowBackground() } });
             tour.titleBar(ui, &frame_shell);
             tour.roleStrip(ui, &frame_shell);
             tour.trainingBanner(ui, &frame_shell);
@@ -438,20 +443,25 @@ pub fn Tour(comptime kit: type) type {
                 // screen scrolls instead of pushing the title bar off. Not
                 // vertically: zui never shrinks children along a scrolled main
                 // axis, so screens' own scrolls would overflow.
-                ui.open(.{
+                const stage_content_id = kit.Shell.ScrollPane.contentId(ids.stage);
+                var padding: zui.Edges = .all(stage_padding);
+                padding.bottom = @max(padding.bottom, frame_shell.sidewaysStripRoom(ui, ids.stage, stage_content_id));
+                const stage = frame_shell.scrollPane(ui, .{
                     .id = ids.stage,
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .all(stage_padding), .child_gap = 12 },
+                    .layout = .{ .sizing = .grow_both },
                     .scroll = .{ .horizontal = true, .vertical = false },
-                });
+                }, .{ .direction = .top_to_bottom, .padding = padding, .child_gap = 12 });
                 tour.pageHeader(ui, &frame_shell);
                 tour.declareScreen(ui, &frame_shell);
-                ui.close();
+                stage.end(ui);
             }
             if (tour.settings.performance_readout == .status_bar_and_strip) tour.strip(ui, &frame_shell);
             tour.statusBar(ui, &frame_shell);
             tour.overlays(ui, &frame_shell);
             tour.watch(ui, &frame_shell);
             if (comptime kit.offers(.harbour_map)) if (tour.current == .harbour_map) tour.screens.harbour_map.declareStressRings(ui, &frame_shell);
+            ui.close();
+            frame_shell.widgets.scrollbar(ui, ids.window, ids.root, .x, .{});
             ui.close();
             if (kit.Inspector != void and tour.zui_debug_open) tour.zui_debug_inspector.declare(ui);
 
@@ -924,6 +934,7 @@ pub fn Tour(comptime kit: type) type {
             data.statusText(ui, frame_shell.message(.status_grid, .{}));
             widgets.readout(ui, ids.@"status.grid", .{ .widest = "100", .unit = "%", .overflow = "999+", .label = frame_shell.message(.status_grid_load, .{}) }, "{d}", .{snapshot.gridPercent()});
             if (frame_shell.port.telemetry_paused) {
+                // Without a bar, which would cover the one line it scrolls.
                 ui.open(.{ .id = ids.@"status.telemetry_paused", .scroll = .{ .horizontal = true, .vertical = false } });
                 defer ui.close();
                 data.statusText(ui, frame_shell.message(.status_telemetry_paused, .{}));
@@ -1246,6 +1257,7 @@ pub fn Tour(comptime kit: type) type {
             const area = widgets.scrollArea(ui, ids.@"performance.scroll", .{
                 .width = .fixed(look.size[0] - look.padding.left - look.padding.right),
                 .height = .fitBetween(0, performancePanelRoom(ui)),
+                .padding = .{ .right = widgets.scrollbarRoom(ui) },
                 .child_gap = 8,
                 .label = panel_label,
                 .layer = look.layer + 1,

@@ -35,6 +35,8 @@ const timeline_markers_most = 8;
 /// clock.
 const minutes_per_day = seconds_per_day / 60;
 const timeline_ranges_most = 12;
+/// How far the times beneath the last row reach past it.
+const timeline_times_overhang = 8;
 
 /// Matches the port planner's margins.
 const quay_margin_metres = 20;
@@ -512,13 +514,13 @@ pub fn Using(comptime kit: type) type {
                     ui.close();
                 }
 
-                ui.open(.{
+                const list = shell.scrollPane(ui, .{
                     .id = list_id,
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = column_gap },
+                    .layout = .{ .sizing = .grow_both },
                     .scroll = .{},
                     .semantics = .{ .role = .list_box, .label = column.title(shell.messages) },
-                });
-                defer ui.close();
+                }, .{ .direction = .top_to_bottom, .child_gap = column_gap });
+                defer list.end(ui);
                 var dragged: ?DragSeen = null;
                 var shown_position: usize = 0;
                 const indicated = column == .approach_queue and verdict == .accepts;
@@ -949,8 +951,8 @@ pub fn Using(comptime kit: type) type {
                     marker_count += 1;
                 }
 
-                ui.open(.{ .id = timeline_id, .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 10 }, .scroll = .{} });
-                defer ui.close();
+                const berths = shell.scrollPane(ui, .{ .id = timeline_id, .layout = .{ .sizing = .grow_both }, .scroll = .{} }, .{ .direction = .top_to_bottom, .padding = .{ .right = shell.scrollStripRoom(ui), .bottom = timeline_times_overhang }, .child_gap = 10 });
+                defer berths.end(ui);
                 shell.labelColored(ui, .caption, shell.colors.get(.on_surface_muted), shell.message(.schedule_timeline_caption, .{}));
 
                 var ranges: [timeline_ranges_most]kit.zui_widgets_views.TimeRange = undefined;

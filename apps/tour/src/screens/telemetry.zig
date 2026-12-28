@@ -73,6 +73,8 @@ const most_lines_per_frame = port_feed.telemetry_stream_capacity + port_feed.eve
 const rate_history_length = 90;
 const rate_period_milliseconds = 33;
 const grid_history_length = 60;
+const row_padding = 12;
+const row_gap = 12;
 const unread_frames_before_stopping = 2;
 const burst_gap_seconds = 600;
 pub const grid_cap_step_kilowatts = 250;
@@ -275,6 +277,7 @@ pub fn Using(comptime kit: type) type {
             matches: [kept_capacity]u16 = undefined,
             match_count: usize = 0,
             matches_stale: bool = true,
+            longest_line_bytes: usize = 0,
             shown_feeds: std.EnumArray(Feed, bool) = .initFill(true),
             filter_bytes: [64]u8 = undefined,
             filter_len: usize = 0,
@@ -382,6 +385,7 @@ pub fn Using(comptime kit: type) type {
                     self.kept_count += 1;
                 }
                 self.per_feed.getPtr(line.feed).* += 1;
+                self.longest_line_bytes = @max(self.longest_line_bytes, line.len);
             }
 
             fn sampleGrid(self: *Telemetry, reading: port.Telemetry) void {
@@ -461,6 +465,7 @@ pub fn Using(comptime kit: type) type {
             fn clear(self: *Telemetry) void {
                 self.kept_count = 0;
                 self.oldest = 0;
+                self.longest_line_bytes = 0;
                 self.per_feed = .initFill(0);
                 self.matches_stale = true;
             }
@@ -475,18 +480,21 @@ pub fn Using(comptime kit: type) type {
             fn logView(self: *Telemetry, ui: *Ui, shell: *const Shell) void {
                 const colors = shell.colors;
                 const row_height = rowHeight(ui, shell);
+                const bar_room = shell.widgets.scrollbarRoom(ui);
+                const content_width = self.longestRowWidth(ui, shell) + bar_room;
                 const viewport = ui.rectOf(list_id) orelse zui.Rect{ .width = 800, .height = 560 };
-                const previous_offset = ui.scrollOffset(list_id)[1];
+                const room_beneath_rows = if (self.match_count != 0 and content_width - viewport.width >= 0.5) bar_room else 0;
+                const sideways_offset, const previous_offset = ui.scrollOffset(list_id);
                 const anchor_index: usize = @intFromFloat(@max(0, @floor(previous_offset / row_height)));
                 const anchor_sequence: ?u32 = if (anchor_index < self.match_count) self.kept[self.matches[anchor_index]].sequence else null;
-                const previous_bottom = @max(0, @as(f32, @floatFromInt(self.match_count)) * row_height - viewport.height);
+                const previous_bottom = @max(0, @as(f32, @floatFromInt(self.match_count)) * row_height + room_beneath_rows - viewport.height);
 
                 if (ui.manipulation(list_id) != null) {
                     if (previous_offset >= previous_bottom - 1) self.follow() else if (self.following) self.hold();
                 }
                 if (self.matches_stale) self.refreshMatches();
 
-                const content_height = @as(f32, @floatFromInt(self.match_count)) * row_height;
+                const content_height = @as(f32, @floatFromInt(self.match_count)) * row_height + room_beneath_rows;
                 const bottom = @max(0, content_height - viewport.height);
                 var offset = previous_offset;
                 if (self.following) {
@@ -495,7 +503,7 @@ pub fn Using(comptime kit: type) type {
                     offset = @as(f32, @floatFromInt(self.matchIndexOf(sequence))) * row_height + (previous_offset - @as(f32, @floatFromInt(anchor_index)) * row_height);
                 }
                 offset = std.math.clamp(offset, 0, bottom);
-                ui.setScrollOffset(list_id, .{ 0, offset });
+                ui.setScrollOffset(list_id, .{ sideways_offset, offset });
 
                 const first: usize = @intFromFloat(@floor(offset / row_height));
                 const last: usize = @min(self.match_count, @as(usize, @intFromFloat(@ceil((offset + viewport.height) / row_height))) + 1);
@@ -506,13 +514,14 @@ pub fn Using(comptime kit: type) type {
                 });
                 defer ui.close();
                 {
-                    ui.open(.{
+                    const list = shell.scrollPane(ui, .{
                         .id = list_id,
-                        .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both },
-                        .scroll = .{},
+                        .layout = .{ .sizing = .grow_both },
+                        .scroll = .both,
                         .semantics = .{ .role = .scroll_area, .label = shell.message(.telemetry_title, .{}) },
-                    });
-                    defer ui.close();
+                    }, .{ .direction = .top_to_bottom, .padding = .{ .bottom = room_beneath_rows } });
+                    defer list.end(ui);
+                    if (self.match_count != 0) ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(content_width) } } });
                     ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(@as(f32, @floatFromInt(first)) * row_height) } } });
                     for (first..last) |index| self.row(ui, shell, &self.kept[self.matches[index]], row_height);
                     ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(@as(f32, @floatFromInt(self.match_count - last)) * row_height) } } });
@@ -525,9 +534,17 @@ pub fn Using(comptime kit: type) type {
                 self.statusLine(ui, shell, first, last);
             }
 
+            /// As wide as the longest line kept, though it is not in view.
+            fn longestRowWidth(self: *const Telemetry, ui: *Ui, shell: *const Shell) f32 {
+                const clock: Clock = .of(0, shell.units);
+                const letters = "00:00:00".len + clock.suffix.len + "INFO".len + self.longest_line_bytes;
+                const advance = ui.measureText("M", monoStyle(shell, shell.colors.get(.on_surface)))[0];
+                return 2 * row_padding + 2 * row_gap + @as(f32, @floatFromInt(letters)) * advance;
+            }
+
             fn row(self: *Telemetry, ui: *Ui, shell: *const Shell, line: *const Line, row_height: f32) void {
                 const colors = shell.colors;
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .symmetric(12, 0), .child_gap = 12, .child_alignment = .{ .y = .center } } });
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) }, .padding = .symmetric(row_padding, 0), .child_gap = row_gap, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
                 const clock: Clock = .of(line.at, shell.units);
                 var time_buffer: [16]u8 = undefined;
@@ -581,19 +598,19 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn sidePanel(self: *Telemetry, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot) void {
-                ui.open(.{
+                const side = shell.scrollPane(ui, .{
                     .id = ids.@"telemetry.side",
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(side_width), .height = .grow }, .child_gap = 12 },
+                    .layout = .{ .sizing = .{ .width = .fixed(side_width), .height = .grow } },
                     .scroll = .{},
-                });
-                defer ui.close();
+                }, .{ .direction = .top_to_bottom, .child_gap = 12 });
+                defer side.end(ui);
                 self.gridCard(ui, shell, snapshot);
                 self.controls(ui, shell, snapshot);
             }
 
             fn controls(self: *Telemetry, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot) void {
                 const widgets = shell.widgets;
-                shell.openCard(ui, shell.message(.telemetry_controls, .{}), .{ .width = .grow });
+                shell.openCardBesideBar(ui, shell.message(.telemetry_controls, .{}), .{ .width = .grow });
                 defer ui.close();
                 {
                     ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .child_gap = 8 } });
@@ -644,7 +661,7 @@ pub fn Using(comptime kit: type) type {
 
             fn gridCard(self: *Telemetry, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot) void {
                 const widgets = shell.widgets;
-                shell.openCard(ui, shell.message(.telemetry_grid_load, .{}), .{ .width = .grow, .height = .grow });
+                shell.openCardBesideBar(ui, shell.message(.telemetry_grid_load, .{}), .{ .width = .grow, .height = .grow });
                 defer ui.close();
                 {
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 6, .child_alignment = .{ .y = .center } } });

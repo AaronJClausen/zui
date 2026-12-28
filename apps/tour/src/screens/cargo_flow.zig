@@ -46,6 +46,7 @@ const ids = zui.ids(.{
     "cargo_flow.toasts",
 });
 
+pub const canvas_id = ids.@"cargo_flow.canvas";
 pub const graph_id = ids.@"cargo_flow.graph";
 pub const flow_readout_ids = [_]zui.Id{ ids.@"cargo_flow.quay", ids.@"cargo_flow.road", ids.@"cargo_flow.rail" };
 pub const assign_id = ids.@"cargo_flow.assign";
@@ -372,7 +373,7 @@ pub fn Using(comptime kit: type) type {
 
             fn canvas(page: *CargoFlow, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot, flows: *const Flows) void {
                 const views = views_of(shell.widgets);
-                ui.open(.{ .id = ids.@"cargo_flow.canvas", .layout = .{ .sizing = .grow_both }, .clip = .both });
+                ui.open(.{ .id = canvas_id, .layout = .{ .sizing = .grow_both }, .clip = .both });
                 defer ui.close();
                 if (!std.meta.eql(page.view.canvas_size, page.fitted_canvas_size)) {
                     page.view.fit(extent);
@@ -450,8 +451,8 @@ pub fn Using(comptime kit: type) type {
             fn sidePanel(page: *CargoFlow, ui: *Ui, shell: *const Shell, snapshot: *const port_feed.Snapshot, flows: *const Flows) void {
                 const widgets = shell.widgets;
                 const colors = shell.colors;
-                ui.open(.{ .id = ids.@"cargo_flow.side", .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(side_width), .height = .grow }, .child_gap = 10 }, .scroll = .{} });
-                defer ui.close();
+                const side = shell.scrollPane(ui, .{ .id = ids.@"cargo_flow.side", .layout = .{ .sizing = .{ .width = .fixed(side_width), .height = .grow } }, .scroll = .{} }, .{ .direction = .top_to_bottom, .child_gap = 10 });
+                defer side.end(ui);
                 {
                     shell.openCard(ui, shell.message(.cargo_flow_boxes_an_hour, .{}), .{ .width = .grow });
                     defer ui.close();
@@ -460,10 +461,12 @@ pub fn Using(comptime kit: type) type {
                     flowRow(ui, shell, flow_readout_ids[2], shell.message(.cargo_flow_out_by_rail, .{}), flows.rail);
                 }
                 {
-                    shell.openCard(ui, "", .{ .width = .grow });
+                    shell.openCardBesideBar(ui, "", .{ .width = .grow });
                     defer ui.close();
                     page.selectedNode(ui, shell, snapshot, flows);
                 }
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow }, .padding = .{ .right = widgets.scrollbarRoom(ui) }, .child_gap = 10 } });
+                defer ui.close();
                 shell.label(ui, .heading, shell.message(.cargo_flow_jammed, .{}));
                 var jammed: usize = 0;
                 for (flows.jams, 0..) |jam, index| {

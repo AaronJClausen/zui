@@ -308,8 +308,8 @@ pub fn Using(comptime kit: type) type {
 
             fn incidentList(self: *Incidents, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
-                shell.openScrollingCard(ui, ids.@"incidents.list", shell.message(.incidents_title, .{}), .{ .width = .fixed(list_width), .height = .grow });
-                defer ui.close();
+                const card = shell.scrollingCard(ui, ids.@"incidents.list", shell.message(.incidents_title, .{}), .{ .width = .fixed(list_width), .height = .grow });
+                defer card.end(ui);
                 shell.label(ui, .caption, shell.message(.incidents_recorded_heading, .{}));
                 if (self.recording.incident) |incident| {
                     if (widgets.button(ui, incidentRowId(0), incidentLabel(shell, incident), .{ .variant = if (self.selected == 0) .primary else .secondary, .width = .grow })) self.selected = 0;
@@ -337,8 +337,8 @@ pub fn Using(comptime kit: type) type {
             fn liveIncident(self: *const Incidents, ui: *Ui, shell: *const Shell) void {
                 const snapshot = shell.port.snapshot;
                 const incident = self.live[self.selected - 1];
-                shell.openScrollingCard(ui, ids.@"incidents.detail", "", .{ .width = .grow, .height = .grow });
-                defer ui.close();
+                const card = shell.scrollingCard(ui, ids.@"incidents.detail", "", .{ .width = .grow, .height = .grow });
+                defer card.end(ui);
                 var moment_buffer: [moment_bytes]u8 = undefined;
                 const moment = momentText(incident.at, &moment_buffer);
                 switch (incident.kind) {
@@ -358,8 +358,8 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn recordedIncident(self: *Incidents, ui: *Ui, shell: *const Shell) void {
-                shell.openScrollingCard(ui, ids.@"incidents.detail", "", .{ .width = .grow, .height = .grow });
-                defer ui.close();
+                const card = shell.scrollingCard(ui, ids.@"incidents.detail", "", .{ .width = .grow, .height = .grow });
+                defer card.end(ui);
                 if (self.recording.incident) |incident| {
                     var moment_buffer: [moment_bytes]u8 = undefined;
                     var name_buffer: [messages_module.vessel_name_bytes]u8 = undefined;

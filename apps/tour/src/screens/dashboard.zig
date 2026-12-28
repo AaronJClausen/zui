@@ -22,6 +22,7 @@ const middle_row_height = 236;
 const bottom_row_height_on_pixels = 236;
 const bottom_row_height_in_cells = 208;
 const panel_gap = 8;
+const panel_padding = 14;
 const activity_width = 380;
 const activity_capacity = 64;
 const berth_row_height = 28;
@@ -520,10 +521,22 @@ pub fn Using(comptime kit: type) type {
             }
 
             fn openPanel(ui: *Ui, shell: *const Shell, id: zui.Id, title: []const u8, width: zui.Sizing) void {
+                openPanelPadded(ui, shell, id, title, width, .all(panel_padding));
+            }
+
+            /// `openPanel` for one at the page's right edge, whose controls keep
+            /// clear of the page's scrollbar.
+            fn openPanelBesideBar(ui: *Ui, shell: *const Shell, id: zui.Id, title: []const u8, width: zui.Sizing) void {
+                var padding: zui.Edges = .all(panel_padding);
+                padding.right = @max(padding.right, shell.scrollStripRoom(ui));
+                openPanelPadded(ui, shell, id, title, width, padding);
+            }
+
+            fn openPanelPadded(ui: *Ui, shell: *const Shell, id: zui.Id, title: []const u8, width: zui.Sizing, padding: zui.Edges) void {
                 ui.open(.{
                     .id = id,
                     .clip = .both,
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = width, .height = .grow }, .padding = .all(14), .child_gap = panel_gap },
+                    .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = width, .height = .grow }, .padding = padding, .child_gap = panel_gap },
                     .decoration = .{ .background = shell.cardSurface(), .border = .{ .color = shell.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = kit.panel_corner_shape },
                 });
                 shell.label(ui, .heading, title);
@@ -587,7 +600,7 @@ pub fn Using(comptime kit: type) type {
                     .{ .name = shell.message(.tide_label, .{}), .values = &page.tide_heights },
                     .{ .name = shell.message(.dashboard_water_needed, .{}), .values = &page.tide_needed },
                 };
-                openPanel(ui, shell, ids.@"dashboard.tide", shell.message(.dashboard_tide_today, .{}), .fixed(activity_width + 60));
+                openPanelBesideBar(ui, shell, ids.@"dashboard.tide", shell.message(.dashboard_tide_today, .{}), .fixed(activity_width + 60));
                 defer ui.close();
                 _ = views_of(shell.widgets).chart(ui, tide_chart_id, &series, .{ .kind = .line, .x_labels = &hour_labels, .label = if (units.depth == .metres) shell.message(.dashboard_tide_in_metres, .{}) else shell.message(.dashboard_tide_in_feet, .{}), .legend = false, .height = .fixed(96) });
 
@@ -705,13 +718,13 @@ pub fn Using(comptime kit: type) type {
                 page.activity_row_height = ui.measureText("88:88", time_style)[1] + if (draws_cells) 0 else activity_row_padding;
                 const row_height = page.activity_row_height;
 
-                ui.open(.{
+                const list = shell.scrollPane(ui, .{
                     .id = activity_list_id,
                     .semantics = .{ .role = .group, .label = shell.message(.dashboard_activity_newest_first, .{}) },
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both },
+                    .layout = .{ .sizing = .grow_both },
                     .scroll = .{},
-                });
-                defer ui.close();
+                }, .{ .direction = .top_to_bottom });
+                defer list.end(ui);
                 if (page.activity_count == 0) {
                     shell.labelColored(ui, .caption, colors.get(.on_surface_muted), shell.message(.dashboard_activity_none, .{}));
                     return;
@@ -738,7 +751,7 @@ pub fn Using(comptime kit: type) type {
 
             fn actions(page: *Dashboard, ui: *Ui, shell: *const Shell, tour: anytype) void {
                 const widgets = shell.widgets;
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 10, .child_alignment = .{ .y = .center } } });
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = 10, .child_alignment = .{ .y = .center } } });
                 defer ui.close();
                 if (widgets.button(ui, watch_id, shell.message(.watch_title, .{}), .{ .variant = .secondary })) tour.openWatch();
                 shell.spacer(ui);

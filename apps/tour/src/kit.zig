@@ -448,19 +448,90 @@ pub fn Kit(comptime spec: Spec) type {
 
             /// Declare its contents, then `ui.close()`.
             pub fn openCard(self: *const Shell, ui: *Ui, title: []const u8, sizing: zui.Sizing2) void {
-                self.openCardWith(ui, .{ .layout = .{ .sizing = sizing } }, title);
+                self.openCardLaidOut(ui, title, sizing, card_content);
             }
 
-            pub fn openScrollingCard(self: *const Shell, ui: *Ui, id: zui.Id, title: []const u8, sizing: zui.Sizing2) void {
-                self.openCardWith(ui, .{ .id = id, .layout = .{ .sizing = sizing }, .scroll = .{} }, title);
+            /// `openCard` for one at the edge of what scrolls, whose controls keep
+            /// clear of the scrollbar's strip.
+            pub fn openCardBesideBar(self: *const Shell, ui: *Ui, title: []const u8, sizing: zui.Sizing2) void {
+                self.openCardLaidOut(ui, title, sizing, self.cardClearOfStrip(ui));
             }
 
-            fn openCardWith(self: *const Shell, ui: *Ui, element: Ui.Element, title: []const u8) void {
-                var card = element;
-                card.layout = .{ .direction = .top_to_bottom, .sizing = element.layout.?.sizing, .padding = .all(16), .child_gap = 10 };
-                card.decoration = .{ .background = self.cardSurface(), .border = .{ .color = self.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = panel_corner_shape };
-                ui.open(card);
+            fn openCardLaidOut(self: *const Shell, ui: *Ui, title: []const u8, sizing: zui.Sizing2, content: zui.Layout) void {
+                var layout = content;
+                layout.sizing = sizing;
+                ui.open(.{ .layout = layout, .decoration = self.cardDecoration() });
                 if (title.len != 0) self.label(ui, .heading, title);
+            }
+
+            /// Declare its contents, then call `end` on what it returns.
+            pub fn scrollingCard(self: *const Shell, ui: *Ui, id: zui.Id, title: []const u8, sizing: zui.Sizing2) ScrollPane {
+                const pane = self.scrollPane(ui, .{ .id = id, .scroll = .{}, .layout = .{ .sizing = sizing }, .decoration = self.cardDecoration() }, self.cardClearOfStrip(ui));
+                if (title.len != 0) self.label(ui, .heading, title);
+                return pane;
+            }
+
+            const card_content: zui.Layout = .{ .direction = .top_to_bottom, .padding = .all(16), .child_gap = 10 };
+
+            fn cardClearOfStrip(self: *const Shell, ui: *Ui) zui.Layout {
+                var layout = card_content;
+                layout.padding.right = @max(layout.padding.right, self.scrollStripRoom(ui));
+                return layout;
+            }
+
+            fn cardDecoration(self: *const Shell) Ui.Decoration {
+                return .{ .background = self.cardSurface(), .border = .{ .color = self.colors.get(.outline_muted), .widths = .all(1) }, .corner_radius = .all(8), .corner_shape = panel_corner_shape };
+            }
+
+            /// Opens `view`, which scrolls what is declared until `end` is
+            /// called, with a bar on each of its axes. The content, laid out as
+            /// `content`, fills the view where it is smaller.
+            ///
+            /// ```zig
+            /// const list = shell.scrollPane(ui, .{ .id = list_id, .scroll = .{}, .layout = .{ .sizing = .grow_both } }, .{ .direction = .top_to_bottom });
+            /// defer list.end(ui);
+            /// ```
+            pub fn scrollPane(self: *const Shell, ui: *Ui, view: Ui.Element, content: zui.Layout) ScrollPane {
+                // Across the view's direction the content may narrow to it, where
+                // along it zui keeps a scrolled child at its full size.
+                var scrolled = view;
+                scrolled.layout.?.direction = .top_to_bottom;
+                var filling = content;
+                filling.sizing = .grow_both;
+                ui.open(scrolled);
+                ui.open(.{ .id = ScrollPane.contentId(view.id), .layout = filling });
+                return .{ .widgets = self.widgets, .id = view.id, .scroll = view.scroll.? };
+            }
+
+            pub const ScrollPane = struct {
+                widgets: Widgets,
+                id: zui.Id,
+                scroll: zui.Scroll,
+
+                pub fn contentId(id: zui.Id) zui.Id {
+                    return id.child("content");
+                }
+
+                pub fn end(pane: ScrollPane, ui: *Ui) void {
+                    ui.close();
+                    if (pane.scroll.horizontal) pane.widgets.scrollbar(ui, pane.id, contentId(pane.id), .x, .{});
+                    if (pane.scroll.vertical) pane.widgets.scrollbar(ui, pane.id, contentId(pane.id), .y, .{});
+                    ui.close();
+                }
+            };
+
+            /// The room beneath `content_id` for the strip of the bar along the
+            /// bottom of `view_id`: none unless it scrolled sideways last frame.
+            pub fn sidewaysStripRoom(self: *const Shell, ui: *Ui, view_id: zui.Id, content_id: zui.Id) f32 {
+                const view = ui.rectOf(view_id) orelse return 0;
+                const content = ui.rectOf(content_id) orelse return 0;
+                return if (content.width - view.width >= 0.5) self.scrollStripRoom(ui) else 0;
+            }
+
+            /// How far a scrollbar's strip takes the pointer in from the edge,
+            /// which a small control keeps clear of.
+            pub fn scrollStripRoom(self: *const Shell, ui: *Ui) f32 {
+                return self.widgets.style(ui, .scroll_track, .idle).size[0];
             }
 
             pub fn requestScreen(self: *const Shell, screen: Screen) void {

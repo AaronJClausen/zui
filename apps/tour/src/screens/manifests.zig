@@ -937,6 +937,7 @@ pub fn Using(comptime kit: type) type {
                 const area = shell.widgets.scrollArea(ui, ids.@"manifests.properties_scroll", .{
                     .width = if (placement == .beside) .fixed(properties_width) else .grow,
                     .height = if (placement == .beside) .grow else .fixed(papers_beneath_height),
+                    .padding = .{ .right = shell.scrollStripRoom(ui) },
                     .child_gap = 10,
                     .label = shell.message(.manifests_container, .{}),
                 });

@@ -29,6 +29,7 @@ test {
     _ = @import("pseudo_states_tests.zig");
     _ = @import("corners_tests.zig");
     _ = @import("misplacement_tests.zig");
+    _ = @import("reach_tests.zig");
 }
 
 const testing = std.testing;
@@ -193,12 +194,12 @@ pub fn Harness(comptime kit: type) type {
                 .clip_begin => clip_depth += 1,
                 .clip_end => clip_depth -= 1,
                 .text => {
-                    const inside_stage_clip_only = clip_depth == 1;
+                    const inside_window_and_stage_clips_only = clip_depth == 2;
                     const left = command.bounds.x;
                     const right = command.bounds.x + command.bounds.width;
                     const in_rail = left >= rail.x - 1 and right <= rail.x + rail.width + 1;
                     const past_an_edge = right > stage.x + stage.width + 1 or left < stage.x - 1;
-                    if (inside_stage_clip_only and !in_rail and past_an_edge) cut_off += 1;
+                    if (inside_window_and_stage_clips_only and !in_rail and past_an_edge) cut_off += 1;
                 },
                 else => {},
             };

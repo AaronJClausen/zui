@@ -157,6 +157,11 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
         const CodeViewState = struct {
             offset_last_frame: f32,
+            /// The widest line seen, so that neither the bar's room nor the way
+            /// sideways changes as wide lines scroll out of view.
+            widest_line: f32,
+            line_height: f32,
+            line_count: usize,
             following_last_frame: bool,
         };
 
@@ -177,7 +182,11 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             const line_look = self.widgets.style(ui, .code_view_line, .idle);
             const line_height = zui_widgets.wholeSteps(ui, @max(line_look.size[1], line_look.text.line_height, ui.measureText(line_sample, line_look.text)[1], 1), .y);
             const view_height = if (ui.rectOf(body_id)) |rect| rect.height else ui.viewport()[1];
-            const end_offset = @max(heightOf(count, line_height) - view_height, 0);
+            if (count < state.line_count or line_height != state.line_height) state.widest_line = 0;
+            const columns_width = if (ui.rectOf(columns_id)) |rect| rect.width else std.math.inf(f32);
+            const bottom_room = if (state.widest_line - columns_width >= 0.5) self.widgets.scrollbarRoom(ui) else 0;
+            const content_height = heightOf(count, line_height) + bottom_room;
+            const end_offset = @max(content_height - view_height, 0);
 
             var offset = ui.scrollOffset(body_id)[1];
             if (options.follow_tail) |follow| {
@@ -190,11 +199,14 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 offset = end_offset;
                 ui.setScrollOffset(body_id, .{ 0, end_offset });
             }
-            state.* = .{ .offset_last_frame = offset, .following_last_frame = following };
 
             const visible = zui_widgets.visibleRows(count, offset, view_height, line_height);
-            const overflows = heightOf(count, line_height) > view_height;
-            const scrollbar_room = if (overflows) self.widgets.scrollbarRoom(ui) else 0;
+            const right_room = if (content_height > view_height) self.widgets.scrollbarRoom(ui) else 0;
+            for (visible.first..visible.last) |index| state.widest_line = @max(state.widest_line, self.codeLineWidth(ui, index, LineSource.at(lines, index), options));
+            state.offset_last_frame = offset;
+            state.line_height = line_height;
+            state.line_count = count;
+            state.following_last_frame = following;
 
             ui.open(.{
                 .id = id,
@@ -209,28 +221,65 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both },
             });
             const content_id = id.child("content");
-            ui.open(.{ .id = content_id, .layout = .{ .sizing = .{ .width = .grow }, .padding = .{ .right = scrollbar_room } } });
+            ui.open(.{ .id = content_id, .layout = .{ .sizing = .{ .width = .grow }, .padding = .{ .right = right_room, .bottom = bottom_room } } });
             if (options.line_numbers) self.codeGutter(ui, visible);
             ui.open(.{ .id = columns_id, .scroll = .{ .horizontal = true, .vertical = false }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
+            const lines_id = id.child("lines");
+            ui.open(.{ .id = lines_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
+            ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(state.widest_line) } } });
             visible.spaceBefore(ui);
             for (visible.first..visible.last) |index| self.codeLine(ui, id, index, LineSource.at(lines, index), options, line_height);
             visible.spaceAfter(ui);
             ui.close();
             ui.close();
+            ui.close();
             self.widgets.scrollbar(ui, body_id, content_id, .y, .{});
             ui.close();
+            self.columnsScrollbar(ui, body_id, columns_id, lines_id);
             if (!following and options.follow_tail != null and offset < end_offset - scroll_away_tolerance) {
                 ui.open(.{ .floating = .{
                     .attach_to = .{ .element = body_id },
                     .anchor = .bottom_center,
                     .attach_point = .bottom_center,
-                    .offset = .{ 0, -container.padding.bottom },
+                    .offset = .{ 0, -container.padding.bottom - bottom_room },
                     .z = 1,
                 } });
                 _ = self.widgets.chip(ui, latest_id, latest_label, .{});
                 ui.close();
             }
             ui.close();
+        }
+
+        /// Along the bottom of the view, beneath the columns alone, though they
+        /// are as tall as every line.
+        fn columnsScrollbar(self: Self, ui: *Ui, body_id: zui.Id, columns_id: zui.Id, lines_id: zui.Id) void {
+            const body = ui.rectOf(body_id) orelse return;
+            const columns = ui.rectOf(columns_id) orelse return;
+            const lines = ui.rectOf(lines_id) orelse return;
+            if (lines.width - columns.width < 0.5) return;
+            ui.open(.{
+                .floating = .{ .attach_to = .{ .element = body_id }, .anchor = .bottom_left, .attach_point = .bottom_left, .offset = .{ columns.x - body.x, 0 }, .z = 0, .capture = false, .clip = .target },
+                .layout = .{ .sizing = .{ .width = .fixed(columns.width), .height = .fixed(self.widgets.style(ui, .scroll_track, .idle).size[0]) } },
+            });
+            self.widgets.scrollbar(ui, columns_id, lines_id, .x, .{});
+            ui.close();
+        }
+
+        fn codeLineWidth(self: Self, ui: *Ui, index: usize, content: []const u8, options: CodeViewOptions) f32 {
+            const look = self.widgets.style(ui, .code_view_line, .idle);
+            const width = ui.measureText(content, singleLine(look.text))[0];
+            const levelOf = options.level orelse return width;
+            const level = levelOf(index, content) orelse return width;
+            const tag = self.widgets.style(ui, levelPart(level), .idle);
+            return width + look.gap + tag.padding.left + tag.padding.right + ui.measureText(levelTag(level), singleLine(tag.text))[0];
+        }
+
+        fn levelPart(level: std.log.Level) zui_widgets.Part {
+            return switch (level) {
+                .err => .code_view_level_error,
+                .warn => .code_view_level_warning,
+                .info, .debug => .code_view_level_info,
+            };
         }
 
         fn codeKeys(ui: *Ui, body_id: zui.Id, columns_id: zui.Id, options: CodeViewOptions, offset: f32, line_height: f32, view_height: f32, end_offset: f32) f32 {
@@ -295,11 +344,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(line_height) }, .child_gap = look.gap, .child_alignment = .{ .y = .center } },
             });
             if (options.level) |levelOf| if (levelOf(index, content)) |level| {
-                const tag = self.widgets.style(ui, switch (level) {
-                    .err => .code_view_level_error,
-                    .warn => .code_view_level_warning,
-                    .info, .debug => .code_view_level_info,
-                }, .idle);
+                const tag = self.widgets.style(ui, levelPart(level), .idle);
                 ui.open(.{
                     .decoration = .{ .background = tag.background, .corner_radius = tag.corner_radius, .corner_shape = tag.corner_shape },
                     .layout = .{ .padding = .{ .left = tag.padding.left, .right = tag.padding.right } },

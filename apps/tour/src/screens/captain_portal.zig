@@ -531,7 +531,7 @@ pub fn Using(comptime kit: type) type {
                 const data = kit.zui_widgets_data.of(widgets);
                 const snapshot = shell.port.snapshot;
                 const form = &portal.form;
-                const area = widgets.scrollArea(ui, request_form_id, .{ .child_gap = 12, .padding = .{ .right = 12 }, .label = shell.message(.request_berth_title, .{}) });
+                const area = widgets.scrollArea(ui, request_form_id, .{ .child_gap = 12, .padding = .{ .right = shell.scrollStripRoom(ui) }, .label = shell.message(.request_berth_title, .{}) });
                 defer area.end(ui);
                 widgets.labelWith(ui, shell.message(.captain_request_heading, .{}), .{ .role = .title });
 
@@ -675,7 +675,7 @@ pub fn Using(comptime kit: type) type {
             fn requestsColumn(portal: *CaptainPortal, ui: *Ui, shell: *const Shell, vessel: *const port.Vessel) void {
                 const widgets = shell.widgets;
                 const snapshot = shell.port.snapshot;
-                const area = widgets.scrollArea(ui, requests_id, .{ .width = .fixed(side_column_width), .child_gap = 10, .label = shell.message(.captain_my_requests, .{}) });
+                const area = widgets.scrollArea(ui, requests_id, .{ .width = .fixed(side_column_width), .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = 10, .label = shell.message(.captain_my_requests, .{}) });
                 defer area.end(ui);
                 widgets.labelWith(ui, shell.message(.captain_my_requests, .{}), .{ .role = .title });
                 if (portal.request_count == 0) widgets.labelWith(ui, shell.message(.captain_nothing_saved, .{}), .{ .role = .caption, .tone = .muted });
@@ -729,7 +729,7 @@ pub fn Using(comptime kit: type) type {
                 const widgets = shell.widgets;
                 const data = kit.zui_widgets_data.of(widgets);
                 const snapshot = shell.port.snapshot;
-                const area = widgets.scrollArea(ui, ids.@"captain.route", .{ .width = .fixed(voyage_column_width), .child_gap = 10, .label = shell.message(.captain_route, .{}) });
+                const area = widgets.scrollArea(ui, ids.@"captain.route", .{ .width = .fixed(voyage_column_width), .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = 10, .label = shell.message(.captain_route, .{}) });
                 defer area.end(ui);
                 widgets.labelWith(ui, shell.message(.captain_route, .{}), .{ .role = .title });
                 var name_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
@@ -747,7 +747,7 @@ pub fn Using(comptime kit: type) type {
             fn progress(portal: *CaptainPortal, ui: *Ui, shell: *const Shell, vessel: *const port.Vessel) void {
                 const widgets = shell.widgets;
                 const snapshot = shell.port.snapshot;
-                const area = widgets.scrollArea(ui, ids.@"captain.progress", .{ .child_gap = 10, .label = shell.message(.captain_progress, .{}) });
+                const area = widgets.scrollArea(ui, ids.@"captain.progress", .{ .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = 10, .label = shell.message(.captain_progress, .{}) });
                 defer area.end(ui);
                 widgets.labelWith(ui, shell.message(.captain_progress, .{}), .{ .role = .title });
 
@@ -855,7 +855,7 @@ pub fn Using(comptime kit: type) type {
             fn speedAndLine(portal: *CaptainPortal, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
                 const data = kit.zui_widgets_data.of(widgets);
-                const area = widgets.scrollArea(ui, ids.@"captain.voyage_side", .{ .width = .fixed(voyage_column_width), .child_gap = voyage_column_gap, .label = shell.message(.captain_speed_and_line, .{}) });
+                const area = widgets.scrollArea(ui, ids.@"captain.voyage_side", .{ .width = .fixed(voyage_column_width), .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = voyage_column_gap, .label = shell.message(.captain_speed_and_line, .{}) });
                 defer area.end(ui);
                 widgets.labelWith(ui, shell.message(.captain_speed_title, .{}), .{ .role = .title });
                 const samples = &portal.speeds;

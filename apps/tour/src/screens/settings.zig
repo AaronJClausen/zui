@@ -141,7 +141,7 @@ pub fn Using(comptime kit: type) type {
                     var selected: usize = @intFromEnum(page.section);
                     if (widgets.navigationList(ui, sections_id, &section_items, &selected, .{ .label = shell.message(.settings_sections_label, .{}) })) page.section = @enumFromInt(selected);
                 }
-                const area = widgets.scrollArea(ui, .of("settings.scroll"), .{ .child_gap = 12, .label = page.section.title(shell) });
+                const area = widgets.scrollArea(ui, .of("settings.scroll"), .{ .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = 12, .label = page.section.title(shell) });
                 defer area.end(ui);
                 const changed = switch (page.section) {
                     .profile => profile(ui, shell, &tour.settings.profile),
@@ -164,10 +164,9 @@ pub fn Using(comptime kit: type) type {
         fn controlColumn(ui: *Ui, shell: *const Shell, id: zui.Id) kit.Widgets.ControlColumn {
             const widgets = shell.widgets;
             const stage = ui.rectOf(stage_id) orelse return widgets.controlColumn(ui, id);
-            const scrollbar_width = widgets.style(ui, .scroll_track, .idle).size[0];
             const group_padding = widgets.style(ui, .group_box_body, .idle).padding.total(.x);
             const page_width = stage.width - 2 * stage_padding - section_list_width - section_gap;
-            return widgets.controlColumnWith(ui, id, .{ .width = page_width - scrollbar_width - group_padding });
+            return widgets.controlColumnWith(ui, id, .{ .width = page_width - shell.scrollStripRoom(ui) - group_padding });
         }
 
         fn appearance(ui: *Ui, shell: *const Shell, tour: anytype) bool {

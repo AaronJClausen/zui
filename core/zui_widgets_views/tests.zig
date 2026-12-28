@@ -201,6 +201,67 @@ test "a code view's lines end where its scrollbar is drawn, and reach its edge w
     }
 }
 
+const Letter = struct {
+    count: usize = 200,
+    wide_line: usize,
+
+    fn declare(letter: *Letter, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(600), .height = .fixed(400) } } });
+        views.codeView(ui, log_id, LetterLines{ .lines = letter.count, .wide_line = letter.wide_line }, .{ .label = "Letter" });
+        ui.close();
+    }
+};
+
+const LetterLines = struct {
+    lines: usize,
+    wide_line: usize,
+
+    pub fn count(letter: LetterLines) usize {
+        return letter.lines;
+    }
+
+    pub fn line(letter: LetterLines, index: usize) []const u8 {
+        return if (index == letter.wide_line) "wide " ** 60 else "short";
+    }
+};
+
+const log_columns_id = log_id.child("columns");
+const sideways_strip_id = log_columns_id.child("horizontal_track");
+
+test "a code view with a line wider than itself scrolls sideways by a bar along its bottom, beneath its lines alone" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    var letter: Letter = .{ .wide_line = 2 };
+    for (0..2) |_| _ = try driver.frame(&letter, Letter.declare, &.{});
+    var frame = try driver.frame(&letter, Letter.declare, &.{});
+    const body = frame.rectOf(log_body_id).?;
+    const columns = frame.rectOf(log_columns_id).?;
+    const strip = frame.rectOf(sideways_strip_id).?;
+    try testing.expectApproxEqAbs(columns.x, strip.x, 0.01);
+    try testing.expectApproxEqAbs(columns.width, strip.width, 0.01);
+    try testing.expectApproxEqAbs(body.y + body.height, strip.y + strip.height, 0.01);
+
+    _ = try driver.clickAt(&letter, Letter.declare, sideways_strip_id, .{ 0.98, 0.5 });
+    _ = try driver.frame(&letter, Letter.declare, &.{});
+    const paged = fixture.ui.scrollOffset(log_columns_id)[0];
+    try testing.expect(paged > columns.width / 2);
+
+    _ = try driver.focus(&letter, Letter.declare, log_body_id);
+    _ = try driver.pressKeys(&letter, Letter.declare, &.{.end});
+    frame = try driver.frame(&letter, Letter.declare, &.{});
+    try testing.expectEqual(null, frame.rectOf(lineId(2)));
+    try testing.expectApproxEqAbs(paged, fixture.ui.scrollOffset(log_columns_id)[0], 0.01);
+    const last = frame.rectOf(lineId(letter.count - 1)).?;
+    try testing.expectApproxEqAbs(body.y + body.height - widgets.scrollbarRoom(&fixture.ui), last.y + last.height, 0.51);
+
+    letter = .{ .count = 20, .wide_line = 99 };
+    for (0..2) |_| _ = try driver.frame(&letter, Letter.declare, &.{});
+    frame = try driver.frame(&letter, Letter.declare, &.{});
+    try testing.expectEqual(null, frame.rectOf(sideways_strip_id));
+}
+
 test "highlighted lines draw in the selection's colors, the current line tinted, and an error's level tag on the danger's container" {
     var fixture: Fixture = .{};
     try fixture.init();

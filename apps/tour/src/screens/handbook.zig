@@ -239,7 +239,7 @@ pub fn Using(comptime kit: type) type {
             fn procedures(self: *Handbook, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
                 const guides = contents.get(self.section).guides;
-                const area = widgets.scrollArea(ui, ids.@"handbook.guides", .{ .child_gap = 12, .label = shell.message(.handbook_view_procedures, .{}) });
+                const area = widgets.scrollArea(ui, ids.@"handbook.guides", .{ .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = 12, .label = shell.message(.handbook_view_procedures, .{}) });
                 defer area.end(ui);
                 if (self.opened) |index| {
                     ui.open(.{ .layout = .{ .child_gap = 6 } });
@@ -362,7 +362,7 @@ pub fn Using(comptime kit: type) type {
 
             fn settings(self: *Handbook, ui: *Ui, shell: *const Shell) void {
                 const widgets = shell.widgets;
-                const area = widgets.scrollArea(ui, ids.@"handbook.settings", .{ .child_gap = 16, .label = shell.message(.handbook_view_settings, .{}) });
+                const area = widgets.scrollArea(ui, ids.@"handbook.settings", .{ .padding = .{ .right = shell.scrollStripRoom(ui) }, .child_gap = 16, .label = shell.message(.handbook_view_settings, .{}) });
                 defer area.end(ui);
                 {
                     const reading = widgets.groupBox(ui, .of("handbook.reading"), shell.message(.handbook_reading_title, .{}), .{ .description = shell.message(.handbook_reading_description, .{}) });
