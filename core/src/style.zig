@@ -394,12 +394,18 @@ pub const CornerShape = enum(u8) {
 pub const CornerShapeSet = std.EnumSet(CornerShape);
 
 /// Corners concentric with the parts they nest in or around. With `lead`
-/// `.parent`, each takes the nearest decorated ancestor's radius less its
-/// inset, by the shape's `radiusPerGap`, never less than `minimum`; with
-/// no decorated ancestor, the corners are square. With `.children`, each
-/// takes the radius of the decorated child laid against the padding at
-/// it, plus the gap, and `corner_radius` where no child leads, held clear
-/// of every child.
+/// `.parent`, each takes the radius of the nearest ancestor painted at
+/// rest less its inset, by the shape's `radiusPerGap`, never less than
+/// `minimum`; with no such ancestor, each takes `minimum`. With
+/// `.children`, each takes the radius of the child painted at rest and
+/// laid against the padding at it, plus the gap, and `corner_radius`
+/// where no child leads, held clear of every child. With `.itself`, the
+/// corners are `corner_radius`.
+///
+/// An element that paints a fill or an outline only in some state, such as
+/// while hovered, declares `painted_at_rest = false` in every state. A
+/// frame cannot tell such a fill from one that is always there, so without
+/// the declaration the corners around it move while it is painted.
 ///
 /// ```zig
 /// ui.open(.{ .id = .of("card"), .decoration = .{ .background = .rgb(0x202830), .corner_radius = .all(16) }, .layout = .{ .padding = .all(6) } });
@@ -409,15 +415,23 @@ pub const CornerShapeSet = std.EnumSet(CornerShape);
 /// ui.open(.{ .id = .of("menu"), .decoration = .{ .background = .rgb(0x202830), .corner_radius = .all(16), .nested_corners = .{ .lead = .children } }, .layout = .{ .padding = .all(4), .direction = .top_to_bottom } });
 /// defer ui.close();
 /// ui.box(.{ .id = .of("item"), .decoration = .{ .background = .rgb(0x405060), .corner_radius = .all(8) }, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(32) } } }); // the menu's top corners: 12
+///
+/// ui.box(.{ .id = id, .decoration = .{ .background = if (ui.hovered(id)) .rgb(0x405060) else null, .corner_radius = .all(8), .nested_corners = .{ .lead = .itself, .painted_at_rest = false } } }); // hovering it leaves the menu's corners at 16
 /// ```
 pub const NestedCorners = struct {
     /// The least radius any corner takes while following its parent; 0
     /// leaves square the corners that do not follow the ancestor's.
     minimum: f32 = 0,
+    /// `.itself` for an element that keeps its own `corner_radius` and
+    /// only declares `painted_at_rest`.
     lead: Lead = .parent,
+    /// False has the corners around and within the element pass it over in
+    /// every state, so they hold still. True for an element that paints
+    /// nothing now has no effect.
+    painted_at_rest: bool = true,
 
     /// Which side of the element sets its corners.
-    pub const Lead = enum { parent, children };
+    pub const Lead = enum { parent, children, itself };
 };
 
 /// A field's coercion cannot raise a `@compileError`, so the type's name is
@@ -920,6 +934,15 @@ pub fn DecorationWith(comptime ColorType: type, comptime MaterialHandle: type, c
         /// Null in a context without `features.nested_corners`.
         pub inline fn nestedCornersOf(self: *const @This()) ?NestedCorners {
             return if (comptime has_nested_corners) self.nested_corners else null;
+        }
+
+        /// Without `nested_corners` to say so, a border drawn outside the
+        /// element with nothing inside it is taken for a focus ring.
+        pub inline fn paintedAtRest(self: *const @This()) bool {
+            if (self.nestedCornersOf()) |nested| return nested.painted_at_rest;
+            if (self.background != null or self.materialOf() != null) return true;
+            const border = self.border orelse return true;
+            return !(border.offset > 0);
         }
     };
 }

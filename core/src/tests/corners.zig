@@ -189,6 +189,7 @@ test "without the feature a decoration holds no nested corners and stays its siz
     try testing.expectEqual(56, @sizeOf(zui.Decoration));
     try testing.expect(RoundUi.Decoration == zui.Decoration);
     try testing.expect(NestingUi.Decoration != zui.Decoration);
+    try testing.expectEqual(12, @sizeOf(?zui.NestedCorners));
 }
 
 test "a card of radius 16 and padding 6 gives its filling child radius 10" {
@@ -431,4 +432,123 @@ test "a part encloses through an undecorated row and around a child that enclose
     try testing.expectEqual(zui.CornerRadius.all(16), rectangleRadius(frame, 0));
     try testing.expectEqual(zui.CornerRadius.all(12), rectangleRadius(frame, 1));
     try testing.expectEqual(zui.CornerRadius.all(8), rectangleRadius(frame, 2));
+}
+
+const StatefulItem = struct {
+    pub const Part = enum { filled, outlined, filled_on_hover, ringed_on_focus };
+
+    pub const zuiAppearance = zui.design.Appearance(Part, .{
+        .filled = .{ .surface = .secondary_container, .shape = .control, .target = .pointer },
+        .outlined = .{ .outline = .outline, .shape = .control, .target = .pointer, .states = .{ .hovered = .{ .surface = .secondary_container } } },
+        .filled_on_hover = .{ .shape = .control, .target = .pointer, .states = .{ .hovered = .{ .surface = .secondary_container }, .pressed = .{ .surface = .secondary_container } } },
+        .ringed_on_focus = .{ .shape = .control, .target = .pointer },
+    });
+};
+
+const item_sizing: zui.Sizing2 = .{ .width = .grow, .height = .fixed(20) };
+const interaction_states = [_]zui.WidgetState{ .idle, .hovered, .pressed, .focused };
+
+fn cornersAroundItem(ui: *NestingUi, item: NestingUi.Decoration) !zui.CornerRadius {
+    beginFrame(ui);
+    openEnclosing(ui, enclosing_width, .all(9), .round);
+    ui.box(.{ .layout = .{ .sizing = item_sizing }, .decoration = item });
+    ui.close();
+    const frame = ui.endFrame();
+    defer ui.release(frame);
+    try testing.expect(frame.diagnostics.ok());
+    return rectangleRadius(frame, 0);
+}
+
+test "a part's corners stay as they are while the child at them is idle, hovered, pressed and focused, and stay as declared around one not painted at rest" {
+    var ui: NestingUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    var tokens: zui.design.Tokens(NestingUi, void) = .{ .state_outline_width = 1, .focus_ring_width = 2, .focus_ring_offset = 2 };
+    tokens.corner_radii.set(.control, .all(8));
+    const declared: zui.CornerRadius = .all(9);
+    const around_item: zui.CornerRadius = .all(12);
+    for ([_]f32{ 1, 0 }) |outline_width| {
+        tokens.state_outline_width = outline_width;
+        tokens.outline_width = outline_width;
+        const expected: std.enums.EnumArray(StatefulItem.Part, zui.CornerRadius) = .init(.{
+            .filled = around_item,
+            .outlined = if (outline_width > 0) around_item else declared,
+            .filled_on_hover = declared,
+            .ringed_on_focus = declared,
+        });
+        for (std.enums.values(StatefulItem.Part)) |part| for (interaction_states) |state| {
+            errdefer std.debug.print("around {t} while {t}, outlines {d} wide\n", .{ part, state, outline_width });
+            const item = tokens.look(StatefulItem, part, state).decoration;
+            try testing.expectEqual(expected.get(part), try cornersAroundItem(&ui, item));
+        };
+    }
+}
+
+test "an application's own item says it is not painted at rest, and a ring round nothing is taken for a focus ring" {
+    var ui: NestingUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    const hovered_only: zui.NestedCorners = .{ .lead = .itself, .painted_at_rest = false };
+    const items = [_]struct { NestingUi.Decoration, f32 }{
+        .{ .{ .corner_radius = .all(6), .nested_corners = hovered_only }, 9 },
+        .{ .{ .background = .black, .corner_radius = .all(6), .nested_corners = hovered_only }, 9 },
+        .{ .{ .background = .black, .corner_radius = .all(6) }, 10 },
+        .{ .{ .border = .{ .color = .black, .widths = .all(2), .offset = 2 }, .corner_radius = .all(6) }, 9 },
+        .{ .{ .border = .{ .color = .black, .widths = .all(1) }, .corner_radius = .all(6) }, 10 },
+        .{ .{ .background = .black, .border = .{ .color = .black, .widths = .all(2), .offset = 2 }, .corner_radius = .all(6) }, 10 },
+    };
+    for (items, 0..) |item, index| {
+        errdefer std.debug.print("item {d}\n", .{index});
+        const decoration, const expected = item;
+        try testing.expectEqual(zui.CornerRadius.all(expected), try cornersAroundItem(&ui, decoration));
+    }
+}
+
+test "corners look past a part not painted at rest, to its children from around it and to its parent from within it" {
+    var ui: NestingUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    for ([_]?zui.Color{ null, .white }) |row_fill| {
+        beginFrame(&ui);
+        openEnclosing(&ui, enclosing_width, .all(2), .round);
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .grow } }, .decoration = .{ .background = row_fill, .corner_radius = .all(3), .nested_corners = .{ .lead = .itself, .painted_at_rest = false } } });
+        roundedBox(&ui, 8, .round);
+        ui.close();
+        ui.close();
+        const enclosing = ui.endFrame();
+        try testing.expectEqual(zui.CornerRadius.all(12), rectangleRadius(enclosing, 0));
+        ui.release(enclosing);
+
+        beginFrame(&ui);
+        openCard(&ui, 16, .all(6), .round);
+        ui.open(.{ .layout = .{ .sizing = fills_parent }, .decoration = .{ .background = row_fill, .corner_radius = .all(3), .nested_corners = .{ .lead = .itself, .painted_at_rest = false } } });
+        nestedBox(&ui, fills_parent, .{}, .round);
+        ui.close();
+        ui.close();
+        const following = ui.endFrame();
+        defer ui.release(following);
+        try testing.expectEqual(zui.CornerRadius.all(10), rectangleRadius(following, following.commands().len - 1));
+    }
+}
+
+test "every pairing of what leads with whether a part says it is painted at rest, true or not, resolves to corners that fit" {
+    var ui: NestingUi = try .init(testing.allocator, testing.io);
+    defer ui.deinit(testing.allocator);
+    const Lead = zui.NestedCorners.Lead;
+    for (std.enums.values(Lead)) |outer_lead| for (std.enums.values(Lead)) |inner_lead| for ([_]bool{ true, false }) |outer_says| for ([_]bool{ true, false }) |inner_says| for ([_]?zui.Color{ null, .black }) |fill| {
+        errdefer std.debug.print("{t} around {t}, saying {} and {}, filled {}\n", .{ outer_lead, inner_lead, outer_says, inner_says, fill != null });
+        beginFrame(&ui);
+        openEnclosing(&ui, enclosing_width, .all(9), .round);
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .padding = .all(4) }, .decoration = .{ .background = fill, .corner_radius = .all(7), .nested_corners = .{ .lead = outer_lead, .minimum = 3, .painted_at_rest = outer_says } } });
+        ui.box(.{ .layout = .{ .sizing = item_sizing }, .decoration = .{ .background = fill, .corner_radius = .all(5), .nested_corners = .{ .lead = inner_lead, .minimum = 3, .painted_at_rest = inner_says } } });
+        ui.close();
+        ui.close();
+        const frame = ui.endFrame();
+        defer ui.release(frame);
+        try testing.expect(frame.diagnostics.ok());
+        try testing.expectEqual(@as(usize, if (fill == null) 1 else 3), frame.commands().len);
+        for (frame.commands()) |command| {
+            const radius = command.payload.rectangle.corner_radius;
+            const most = @min(command.bounds.width, command.bounds.height) / 2;
+            for ([_]f32{ radius.top_left, radius.top_right, radius.bottom_left, radius.bottom_right }) |corner| try testing.expect(corner >= 3 and corner <= most);
+        }
+        if (fill == null) try testing.expectEqual(zui.CornerRadius.all(9), rectangleRadius(frame, 0));
+    };
 }

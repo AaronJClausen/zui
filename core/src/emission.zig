@@ -997,6 +997,7 @@ fn Emitter(comptime Ui: type) type {
             const declared = if (decoration.nestedCornersOf()) |nested| switch (nested.lead) {
                 .parent => self.nestedCornerRadius(element, bounds, nested, decoration.corner_shape),
                 .children => self.enclosingCornerRadius(element, bounds, decoration),
+                .itself => decoration.corner_radius,
             } else decoration.corner_radius;
             self.drawn_corner_radii[element] = decoration.corner_shape.radiusIn(declared, bounds);
         }
@@ -1011,6 +1012,7 @@ fn Emitter(comptime Ui: type) type {
             const declared = if (decoration.nestedCornersOf()) |nested| switch (nested.lead) {
                 .parent => style.CornerRadius.all(nested.minimum),
                 .children => self.enclosingCornerRadius(child, bounds, decoration),
+                .itself => decoration.corner_radius,
             } else decoration.corner_radius;
             const fitted = decoration.corner_shape.radiusIn(declared, bounds);
             return .{ .radius = fitted, .shape = decoration.corner_shape.drawnAt(fitted, bounds) };
@@ -1047,9 +1049,9 @@ fn Emitter(comptime Ui: type) type {
             return .{ .top_left = radii[0], .top_right = radii[1], .bottom_left = radii[2], .bottom_right = radii[3] };
         }
 
-        /// The decorated child nearest `corner` when it lies against the
-        /// padding there, looking through undecorated children; null for
-        /// text, an icon, a square corner or no child near.
+        /// The child painted at rest nearest `corner` when it lies against
+        /// the padding there, looking through the others; null for text, an
+        /// icon, a square corner or no child near.
         fn leadAt(self: *const Self, element: Ui.Index, bounds: style.Rect, corner: usize) ?Lead {
             const frame = self.frame;
             var container = element;
@@ -1071,7 +1073,7 @@ fn Emitter(comptime Ui: type) type {
                 }
                 if (nearest == Ui.none_index or nearest_gap > reach + corner_tolerance) return null;
                 if (through == Ui.none_index) through = nearest;
-                if (frame.decorationOf(nearest)) |decoration| {
+                if (decorationAtRest(frame, nearest)) |decoration| {
                     const ahead = self.cornersAhead(nearest, decoration);
                     const radius = cornerRadii(ahead.radius)[corner];
                     return if (radius > 0) .{ .radius = radius, .shape = ahead.shape, .gap = @max(nearest_gap, 0), .through = through } else null;
@@ -1081,6 +1083,11 @@ fn Emitter(comptime Ui: type) type {
                 reach = nearest_gap + largestSide(frame.layoutOf(nearest).padding);
             }
             return null;
+        }
+
+        fn decorationAtRest(frame: *const Ui.Frame, element: Ui.Index) ?*const Ui.Decoration {
+            const decoration = frame.decorationOf(element) orelse return null;
+            return if (decoration.paintedAtRest()) decoration else null;
         }
 
         fn laidInside(frame: *const Ui.Frame, child: Ui.Index) bool {
@@ -1109,7 +1116,7 @@ fn Emitter(comptime Ui: type) type {
         fn nestedCornerRadius(self: *const Self, element: Ui.Index, bounds: style.Rect, nested: style.NestedCorners, shape: style.CornerShape) style.CornerRadius {
             const frame = self.frame;
             var ancestor = frame.parent[element];
-            while (ancestor != Ui.root_index and frame.decorationOf(ancestor) == null) ancestor = frame.parent[ancestor];
+            while (ancestor != Ui.root_index and decorationAtRest(frame, ancestor) == null) ancestor = frame.parent[ancestor];
             if (ancestor == Ui.root_index) return .all(nested.minimum);
             const outer = self.rectOf(ancestor);
             const outer_radius = self.drawn_corner_radii[ancestor];

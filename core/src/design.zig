@@ -1204,16 +1204,17 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
             if (declared.shape) |shape| {
                 result.decoration.corner_radius = self.corner_radii.get(shape);
                 result.decoration.corner_shape = self.corner_shapes.get(shape);
-                const declares_padding = declared.padding.x != .none or declared.padding.y != .none;
-                if (shape.padsChildren() and declares_padding) {
-                    if (comptime encloses_children) {
-                        result.decoration.nested_corners = .{ .lead = .children };
-                    } else {
-                        const least_padding = @min(@min(result.padding.left, result.padding.right), @min(result.padding.top, result.padding.bottom));
-                        const most = result.decoration.corner_shape.radiusClearing(least_padding, least_padding);
-                        const radius = result.decoration.corner_radius;
-                        result.decoration.corner_radius = .{ .top_left = @min(radius.top_left, most), .top_right = @min(radius.top_right, most), .bottom_left = @min(radius.bottom_left, most), .bottom_right = @min(radius.bottom_right, most) };
+                const encloses = comptime shape.padsChildren() and (declared.padding.x != .none or declared.padding.y != .none);
+                if (comptime encloses_children) {
+                    const has_background_at_rest = comptime if (declared.surface) |surface| materialRoleOf(surface) == null else false;
+                    if (encloses or !has_background_at_rest) {
+                        result.decoration.nested_corners = .{ .lead = if (encloses) .children else .itself, .painted_at_rest = self.paintsAtRest(declared) };
                     }
+                } else if (encloses) {
+                    const least_padding = @min(@min(result.padding.left, result.padding.right), @min(result.padding.top, result.padding.bottom));
+                    const most = result.decoration.corner_shape.radiusClearing(least_padding, least_padding);
+                    const radius = result.decoration.corner_radius;
+                    result.decoration.corner_radius = .{ .top_left = @min(radius.top_left, most), .top_right = @min(radius.top_right, most), .bottom_left = @min(radius.bottom_left, most), .bottom_right = @min(radius.bottom_right, most) };
                 }
             }
             const draws_focus_ring = state == .focused and declared.target != .none and
@@ -1221,10 +1222,19 @@ pub fn Tokens(comptime Ui: type, comptime ExtraRoles: type) type {
             if (draws_focus_ring) {
                 result.decoration.border = .{ .color = self.colors.get(state).get(.focus), .widths = .all(self.focus_ring_width), .offset = self.focus_ring_offset };
             } else if (colors.outline) |outline| {
-                const width = if (comptime drawsAtStateOutlineWidth(outline)) self.state_outline_width else self.outline_width;
+                const width = self.outlineWidthOf(outline);
                 if (width > 0) result.decoration.border = .{ .color = self.colorOf(outline, state), .widths = .all(width) };
             }
             return result;
+        }
+
+        fn paintsAtRest(self: *const Self, comptime declared: anytype) bool {
+            if (declared.surface != null) return true;
+            return if (declared.outline) |outline| self.outlineWidthOf(outline) > 0 else false;
+        }
+
+        fn outlineWidthOf(self: *const Self, comptime outline: anytype) f32 {
+            return if (comptime drawsAtStateOutlineWidth(outline)) self.state_outline_width else self.outline_width;
         }
 
         fn materialRoleOf(comptime choice: anytype) ?ColorRole {

@@ -8013,7 +8013,7 @@ interim until §22's *One corner system* is settled.
   decorated child that leads it plus the gap between them, by the factor
   above. The child nearest a corner, by the farther of its two insets,
   leads it when it lies against the part's padding on both of the
-  corner's sides; a child with no decoration there, such as a row, is
+  corner's sides; a child not painted at rest there, such as a row, is
   looked through to its own children, against its own padding. A corner
   no child leads, or whose nearest child is text, an icon or square,
   keeps the part's `corner_radius`, its target. Either way every other
@@ -8029,6 +8029,41 @@ interim until §22's *One corner system* is settled.
   no child crosses its curve. Its padding never grows for the corner, so
   the layout is the same at every corner size. `Tokens.corner_radii`
   holds each role's target.
+
+- **Corners hold still.** Whether a child leads does not change with its
+  state: only a child painted at rest leads, and around one painted only
+  while hovered, pressed, focused or selected, such as a menu's item, a
+  corner keeps its target in every state. `Tokens.look` marks each part
+  with a shape and neither a surface nor an outline at rest, and a
+  component copies the mark, `nested_corners`, from its look into its
+  element. A selected item is often a part of its own with a surface, so
+  its component gives it the unselected part's mark.
+
+  An application's own element that gains a fill or an outline in some
+  state declares it, in every state, because a frame sees only what the
+  element paints now:
+
+  ```zig
+  ui.box(.{ .id = id, .interactive = true, .decoration = .{
+      .background = if (ui.hovered(id)) hover_color else null,
+      .corner_radius = .all(8),
+      .nested_corners = .{ .lead = .itself, .painted_at_rest = false },
+  } });
+  ```
+
+  Without the declaration the fill counts as painted at rest: it leads
+  while it is painted, so the corners of the part around it move on
+  hover and move back after. With it, the element keeps its own
+  `corner_radius` and is looked through, by the part around it and by a
+  part within it that follows its parent. `painted_at_rest` goes with
+  any `lead`, and a wrong one only chooses the other of the two radii: a
+  part painted at rest that says false does not lead, and one that
+  paints nothing has no corners to lead with, whatever it says.
+
+  A border with an `offset` and nothing inside it is taken for a focus
+  ring and never leads, unless `nested_corners` says the element is
+  painted at rest, as `Tokens.look` does for a part that has only an
+  outline.
 
 - **An override.** A child that names its own radius, in units or from
   another role's corner size, keeps it, and the part around it nests
@@ -8055,7 +8090,7 @@ interim until §22's *One corner system* is settled.
   `lead` is `.parent` by default, gives each corner the radius that is
   concentric with its parent's, in place of its own `corner_radius`: for
   a part whose parent leads, such as one inside a card that names its
-  radius. The parent is the nearest ancestor with a decoration, so a row
+  radius. The parent is the nearest ancestor painted at rest, so a row
   or column that only lays children out is passed over; an element with
   none sits in the window's square corners. Its inset is the child's
   distance from that corner of the parent, along the farther axis, as
