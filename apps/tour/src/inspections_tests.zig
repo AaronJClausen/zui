@@ -1,5 +1,6 @@
 const std = @import("std");
 const zui = @import("zui");
+const zui_testing = @import("zui_testing");
 const zui_design = @import("zui_design");
 const tour = @import("zui_tour");
 const tests = @import("tests.zig");
@@ -271,4 +272,395 @@ test "Space opens the loupe over the grid and Escape closes it, and Inspections 
     try testing.expectEqual(0, finding_count);
     fixture.harness().pressKey(.escape);
     try testing.expect(!fixture.page().loupe_open);
+}
+
+const corner_sizes = std.enums.values(zui.design.CornerSize);
+const corner_shapes = std.enums.values(zui.CornerShape);
+const corner_tolerance = 0.01;
+const most_pictures_checked = 30;
+const most_pieces = 64;
+
+fn outsideCorner(radius: f32, shape: zui.CornerShape, inset_across: f32, inset_down: f32, slack: f32) bool {
+    const across = radius - inset_across;
+    const down = radius - inset_down;
+    if (across <= corner_tolerance or down <= corner_tolerance) return false;
+    const reach = switch (shape) {
+        .round => @sqrt(across * across + down * down),
+        .continuous => @sqrt(@sqrt(across * across * across * across + down * down * down * down)),
+        .chamfer => across + down,
+    };
+    return reach > radius + slack;
+}
+
+const Piece = struct {
+    visible: zui.Rect,
+    bounds: zui.Rect,
+    radii: zui.CornerRadius = .zero,
+    shape: zui.CornerShape = .round,
+
+    fn paintsAt(piece: Piece, point: [2]f32) bool {
+        if (!piece.visible.contains(point) or !piece.bounds.contains(point)) return false;
+        const left = point[0] - piece.bounds.x;
+        const top = point[1] - piece.bounds.y;
+        const right = piece.bounds.x + piece.bounds.width - point[0];
+        const bottom = piece.bounds.y + piece.bounds.height - point[1];
+        return !(outsideCorner(piece.radii.top_left, piece.shape, left, top, corner_tolerance) or outsideCorner(piece.radii.top_right, piece.shape, right, top, corner_tolerance) or
+            outsideCorner(piece.radii.bottom_left, piece.shape, left, bottom, corner_tolerance) or outsideCorner(piece.radii.bottom_right, piece.shape, right, bottom, corner_tolerance));
+    }
+};
+
+const Pieces = struct {
+    items: [most_pieces]Piece = undefined,
+    count: usize = 0,
+    gradients: usize = 0,
+
+    fn add(pieces: *Pieces, piece: Piece) !void {
+        if (pieces.count == most_pieces) return error.PhotoHasTooManyPieces;
+        pieces.items[pieces.count] = piece;
+        pieces.count += 1;
+    }
+};
+
+/// What the commands of the element at `root` and what it holds paint, each cut by the clips around it.
+fn piecesPainted(frame: anytype, root: @TypeOf(frame.elementCount())) !Pieces {
+    const members = frame.element_id[root..frame.subtree_end[root]];
+    var pieces: Pieces = .{};
+    var clips: [32]zui.Rect = undefined;
+    var clip_depth: usize = 0;
+    for (frame.commands()) |command| {
+        switch (command.payload) {
+            .clip_begin => |clip| {
+                clips[clip_depth] = clip;
+                clip_depth += 1;
+                continue;
+            },
+            .clip_end => {
+                clip_depth -= 1;
+                continue;
+            },
+            else => {},
+        }
+        if (std.mem.indexOfScalar(u64, members, command.id) == null) continue;
+        var visible = command.bounds;
+        for (clips[0..clip_depth]) |clip| visible = visible.intersect(clip);
+        switch (command.payload) {
+            .rectangle => |rectangle| try pieces.add(.{ .visible = visible, .bounds = command.bounds, .radii = rectangle.corner_radius, .shape = rectangle.corner_shape }),
+            .gradient => |gradient| {
+                pieces.gradients += 1;
+                try pieces.add(.{ .visible = visible, .bounds = command.bounds, .radii = gradient.corner_radius, .shape = gradient.corner_shape });
+            },
+            .text => try pieces.add(.{ .visible = visible, .bounds = command.bounds }),
+            else => {},
+        }
+    }
+    return pieces;
+}
+
+const PictureKind = enum { ready, unready };
+
+/// Counts the pieces of the photo that paint a point of its corners that its own outline leaves bare.
+fn coveredCornerPoints(frame: anytype, tokens: anytype, picture: zui.Id, scale: f32, kind: *PictureKind) !usize {
+    const root = frame.lookup(picture.hash) orelse return error.PictureNotPlaced;
+    const rect = frame.rectOf(picture).?;
+    const pieces = try piecesPainted(frame, root);
+    try testing.expect(pieces.count > 0);
+    kind.* = if (pieces.gradients > 0) .ready else .unready;
+    const device_pixel = 1 / scale;
+    const slack = if (scale == 1) corner_tolerance else device_pixel;
+    const role_shape = tokens.corner_shapes.get(.image);
+    const role_radius = role_shape.radiusIn(tokens.corner_radii.get(.image), rect).top_left;
+    const outline = pieces.items[0].shape;
+    const radius = pieces.items[0].radii.top_left;
+    const role_fills_the_side = role_radius >= @min(rect.width, rect.height) / 2 - 2 * device_pixel;
+    if (!role_fills_the_side) {
+        try testing.expectApproxEqAbs(role_radius, radius, device_pixel);
+        if (role_radius > 0) try testing.expectEqual(role_shape, outline);
+    }
+    const step = @max(1, @floor(radius / 32));
+    var covered: usize = 0;
+    for (0..4) |corner| {
+        var across: f32 = 0.5;
+        while (across < radius) : (across += step) {
+            var down: f32 = 0.5;
+            while (down < radius) : (down += step) {
+                if (!outsideCorner(radius, outline, across, down, slack)) continue;
+                const point: [2]f32 = .{
+                    if (corner % 2 == 0) rect.x + across else rect.x + rect.width - across,
+                    if (corner < 2) rect.y + down else rect.y + rect.height - down,
+                };
+                for (pieces.items[0..pieces.count]) |piece| {
+                    if (!piece.paintsAt(point)) continue;
+                    covered += 1;
+                    if (covered <= 8) std.debug.print("{x}: a piece paints {d},{d}, outside its corner of radius {d}\n", .{ picture.hash, point[0] - rect.x, point[1] - rect.y, radius });
+                }
+            }
+        }
+    }
+    return covered;
+}
+
+/// Whether the top left corner of `container` is concentric with `picture`'s, `gap` inside it.
+fn expectConcentric(frame: anytype, tokens: anytype, container: zui.Id, picture: zui.Id, gap: f32) !void {
+    const outer = frame.lookup(container.hash) orelse return error.ContainerNotPlaced;
+    const picture_rect = frame.rectOf(picture).?;
+    const role_shape = tokens.corner_shapes.get(.image);
+    const radius = role_shape.radiusIn(tokens.corner_radii.get(.image), picture_rect).top_left;
+    const outer_rect = frame.inspect(outer).rect;
+    const outer_shape = frame.decorationOf(outer).?.corner_shape;
+    const concentric = outer_shape.radiusAround(role_shape.drawnAt(.all(radius), picture_rect), radius, gap);
+    const expected = if (radius == 0) frame.decorationOf(outer).?.corner_radius.top_left else @min(concentric, @min(outer_rect.width, outer_rect.height) / 2);
+    try testing.expectApproxEqAbs(expected, frame.drawnCornerRadius(outer).top_left, 0.5);
+}
+
+const PictureCounts = struct {
+    ready_tiles: usize = 0,
+    unready_tiles: usize = 0,
+    ready_loupes: usize = 0,
+    unready_loupes: usize = 0,
+};
+
+fn sweepPictureCorners(comptime kit: type, fixture: *Fixture(kit), counts: *PictureCounts) !void {
+    const parts = Fixture(kit).parts;
+    const harness = fixture.harness();
+    var covered: usize = 0;
+    for (corner_sizes) |size| for (corner_shapes) |shape| {
+        harness.tour.appearance.choices.factors = .{ .corner_radius = size, .corner_shape = shape };
+        const frame = harness.settledFrame(.inspections, window);
+        defer harness.ui.release(frame);
+        const tokens = &harness.tour.appearance.tokens;
+        var kind: PictureKind = undefined;
+        var checked: usize = 0;
+        for (0..400) |position| {
+            if (checked == most_pictures_checked) break;
+            const picture = parts.captureId(@intCast(position)).child("picture");
+            if (frame.rectOf(picture) == null) continue;
+            checked += 1;
+            covered += try coveredCornerPoints(frame, tokens, picture, harness.scale, &kind);
+            switch (kind) {
+                .ready => counts.ready_tiles += 1,
+                .unready => counts.unready_tiles += 1,
+            }
+        }
+        covered += try coveredCornerPoints(frame, tokens, parts.loupe_picture_id, harness.scale, &kind);
+        switch (kind) {
+            .ready => counts.ready_loupes += 1,
+            .unready => counts.unready_loupes += 1,
+        }
+        _ = try coveredCornerPoints(frame, tokens, parts.side_picture_id, harness.scale, &kind);
+        try expectConcentric(frame, tokens, parts.loupe_id, parts.loupe_picture_id, 12);
+    };
+    try testing.expectEqual(0, covered);
+}
+
+test "a photo's four corners show what is behind them, at every corner size and shape, for a ready photo, a placeholder and the loupe" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    fixture.harness().pressKey(.space);
+    var counts: PictureCounts = .{};
+    try sweepPictureCorners(kit, &fixture, &counts);
+    try testing.expect(counts.unready_tiles > 0);
+    try fixture.harness().awaitDecodes(window);
+    counts = .{};
+    try sweepPictureCorners(kit, &fixture, &counts);
+    try testing.expect(counts.ready_tiles > 0);
+    try testing.expect(counts.ready_loupes > 0);
+    for ([_]f32{ 1.25, 1.5, 2 }) |scale| {
+        fixture.harness().scale = scale;
+        try sweepPictureCorners(kit, &fixture, &counts);
+    }
+}
+
+fn mouseAt(point: [2]f32) zui.Event {
+    return .{ .pointer_move = .{ .pointer = .{ .id = .mouse, .kind = .mouse, .position = point, .at = .zero } } };
+}
+
+fn centerOf(rect: zui.Rect) [2]f32 {
+    return .{ rect.x + rect.width / 2, rect.y + rect.height / 2 };
+}
+
+const away: [2]f32 = .{ 2, 2 };
+
+const PointerState = enum { idle, hovered, chosen };
+
+fn settleWith(comptime kit: type, harness: *tests.Harness(kit), point: [2]f32) *const kit.Ui.Frame {
+    for (0..3) |_| harness.ui.release(harness.frameWith(window, &.{mouseAt(point)}));
+    return harness.frameWith(window, &.{mouseAt(point)});
+}
+
+/// The border drawn around `picture` and clear of it, if any.
+fn ringAround(frame: anytype, picture: zui.Rect, gap: f32) ?@TypeOf(frame.commands()[0]) {
+    for (frame.commands()) |command| {
+        if (command.payload != .border) continue;
+        const bounds = command.bounds;
+        const around = bounds.x <= picture.x and bounds.y <= picture.y and bounds.x + bounds.width >= picture.x + picture.width and bounds.y + bounds.height >= picture.y + picture.height;
+        if (around and bounds.width < picture.width + 2 * gap) return command;
+    }
+    return null;
+}
+
+test "a photo's rectangle is the same idle, hovered and chosen, and its ring lies outside it within half the gap, at every scale" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    const parts = Fixture(kit).parts;
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const harness = fixture.harness();
+    const position = 7;
+    const tile_id = parts.captureId(position);
+    const picture_id = tile_id.child("picture");
+    for ([_]f32{ 1, 1.25, 1.5, 2 }) |scale| {
+        harness.scale = scale;
+        var tile_rects: [3]zui.Rect = undefined;
+        var picture_rects: [3]zui.Rect = undefined;
+        for (std.enums.values(PointerState), 0..) |state, at| {
+            fixture.page().selected = if (state == .chosen) position else 0;
+            const placed = settleWith(kit, harness, away);
+            const picture_center = centerOf(placed.rectOf(picture_id).?);
+            harness.ui.release(placed);
+            const frame = settleWith(kit, harness, if (state == .hovered) picture_center else away);
+            defer harness.ui.release(frame);
+            tile_rects[at] = frame.rectOf(tile_id).?;
+            picture_rects[at] = frame.rectOf(picture_id).?;
+            const ring = ringAround(frame, picture_rects[at], parts.tile_gap);
+            const colors = harness.tour.appearance.tokens.colors.get(.idle);
+            switch (state) {
+                .idle => try testing.expect(ring == null),
+                .hovered => try testing.expectEqual(colors.get(.on_surface_muted), ring.?.payload.border.color),
+                .chosen => try testing.expectEqual(colors.get(.accent), ring.?.payload.border.color),
+            }
+            if (ring) |drawn| {
+                const picture = picture_rects[at];
+                const growth = [_]f32{
+                    picture.x - drawn.bounds.x,
+                    picture.y - drawn.bounds.y,
+                    drawn.bounds.x + drawn.bounds.width - picture.x - picture.width,
+                    drawn.bounds.y + drawn.bounds.height - picture.y - picture.height,
+                };
+                for (growth) |side| {
+                    try testing.expect(side > 0);
+                    try testing.expect(side <= parts.tile_gap / 2);
+                }
+            }
+        }
+        try testing.expectEqual(picture_rects[0], picture_rects[1]);
+        try testing.expectEqual(picture_rects[0], picture_rects[2]);
+        try testing.expectEqual(tile_rects[0], tile_rects[1]);
+        try testing.expectEqual(tile_rects[0], tile_rects[2]);
+    }
+}
+
+fn textWithin(frame: anytype, region: zui.Rect, content: []const u8) ?@TypeOf(frame.commands()[0]) {
+    for (frame.commands()) |command| {
+        if (command.payload != .text or !std.mem.eql(u8, command.payload.text.content, content)) continue;
+        if (region.contains(.{ command.bounds.x, command.bounds.y })) return command;
+    }
+    return null;
+}
+
+fn expectWithin(inner: zui.Rect, outer: zui.Rect) !void {
+    const slack = 0.01;
+    try testing.expect(inner.x >= outer.x - slack and inner.y >= outer.y - slack);
+    try testing.expect(inner.x + inner.width <= outer.x + outer.width + slack);
+    try testing.expect(inner.y + inner.height <= outer.y + outer.height + slack);
+}
+
+test "a photo of every verdict shows hover and choice and still shows its verdict beside the container's number, at every text scale and direction" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    const parts = Fixture(kit).parts;
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const harness = fixture.harness();
+    const page = fixture.page();
+    const verdicts = [_]parts.Verdict{ .unsorted, .clear, .damage, .hold };
+    for ([_]f32{ 1, 1.5, 2 }) |text_scale| for (std.enums.values(zui.ReadingDirection)) |direction| {
+        harness.tour.appearance.choices.text_scale = text_scale;
+        harness.tour.settings.layout_direction = direction;
+        for (verdicts, 1..) |verdict, position_number| {
+            const position: u32 = @intCast(position_number);
+            const capture = page.captures().at(position);
+            page.gate_verdicts[capture.container.index] = verdict;
+            var name_bytes: [24]u8 = undefined;
+            const name = try std.fmt.bufPrint(&name_bytes, "{f}", .{capture.container});
+            const tile_id = parts.captureId(position);
+            const picture_id = tile_id.child("picture");
+            for (std.enums.values(PointerState)) |state| {
+                page.selected = if (state == .chosen) position else 0;
+                const placed = settleWith(kit, harness, away);
+                const picture_center = centerOf(placed.rectOf(picture_id).?);
+                harness.ui.release(placed);
+                const frame = settleWith(kit, harness, if (state == .hovered) picture_center else away);
+                defer harness.ui.release(frame);
+                const tile = frame.rectOf(tile_id).?;
+                const colors = harness.tour.appearance.tokens.colors.get(.idle);
+                const ring = ringAround(frame, frame.rectOf(picture_id).?, parts.tile_gap);
+                try testing.expectEqual(state != .idle, ring != null);
+                const named = textWithin(frame, tile, name) orelse return error.NameNotShown;
+                try expectWithin(named.bounds, tile);
+                if (verdict == .unsorted) continue;
+                const word = switch (verdict) {
+                    .clear => "Clear",
+                    .damage => "Damage",
+                    .hold => "Hold",
+                    .unsorted => unreachable,
+                };
+                const marked = textWithin(frame, tile, word) orelse {
+                    std.debug.print("{t}, {t}, text scale {d}, {t}: the verdict is not in its caption\n", .{ verdict, state, text_scale, direction });
+                    return error.VerdictNotShown;
+                };
+                try expectWithin(marked.bounds, tile);
+                try testing.expect(named.bounds.intersect(marked.bounds).isEmpty());
+                try testing.expectEqual(colors.get(switch (verdict) {
+                    .clear => .on_success_container,
+                    .damage => .on_warning_container,
+                    .hold => .on_danger_container,
+                    .unsorted => unreachable,
+                }), marked.payload.text.style.color);
+            }
+        }
+    };
+}
+
+fn sweepGhostCorners(comptime kit: type, fixture: *Fixture(kit), counts: *PictureCounts) !void {
+    const parts = Fixture(kit).parts;
+    const harness = fixture.harness();
+    var covered: usize = 0;
+    for (corner_sizes) |size| for (corner_shapes) |shape| {
+        harness.tour.appearance.choices.factors = .{ .corner_radius = size, .corner_shape = shape };
+        const frame = harness.settledFrame(.inspections, window);
+        defer harness.ui.release(frame);
+        var kind: PictureKind = undefined;
+        covered += try coveredCornerPoints(frame, &harness.tour.appearance.tokens, parts.ghost_picture_id, harness.scale, &kind);
+        switch (kind) {
+            .ready => counts.ready_tiles += 1,
+            .unready => counts.unready_tiles += 1,
+        }
+        try expectConcentric(frame, &harness.tour.appearance.tokens, parts.ghost_id, parts.ghost_picture_id, 6);
+    };
+    try testing.expectEqual(0, covered);
+}
+
+test "the photo that follows the pointer in a drag keeps its four corners, ready or not, at every corner size and shape" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    const parts = Fixture(kit).parts;
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const harness = fixture.harness();
+    const placed = harness.frame(window);
+    const start = centerOf(placed.rectOf(parts.captureId(0)).?);
+    harness.ui.release(placed);
+    const moved = [_][2]f32{ start, .{ start[0] + 30, start[1] + 20 }, .{ start[0] + 60, start[1] + 40 } };
+    const pointer: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = start, .at = .zero };
+    harness.ui.release(harness.frameWith(window, &.{ mouseAt(start), .{ .pointer_down = .{ .pointer = pointer } } }));
+    for (moved) |point| harness.ui.release(harness.frameWith(window, &.{mouseAt(point)}));
+    var counts: PictureCounts = .{};
+    try sweepGhostCorners(kit, &fixture, &counts);
+    try testing.expect(counts.unready_tiles > 0);
+    try harness.awaitDecodes(window);
+    counts = .{};
+    try sweepGhostCorners(kit, &fixture, &counts);
+    try testing.expect(counts.ready_tiles > 0);
 }

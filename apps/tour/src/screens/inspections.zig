@@ -272,6 +272,10 @@ pub const damage_bin_id = ids.@"inspections.damage";
 pub const hold_bin_id = ids.@"inspections.hold";
 pub const undo_id = ids.@"inspections.undo";
 pub const loupe_id = ids.@"inspections.loupe";
+pub const loupe_picture_id = ids.@"inspections.loupe.picture";
+pub const ghost_id = ids.@"inspections.ghost";
+pub const ghost_picture_id = ids.@"inspections.ghost".child("picture");
+pub const side_picture_id = ids.@"inspections.picture";
 pub const decoder_readout_ids = [_]zui.Id{ ids.@"inspections.decoded", ids.@"inspections.in_flight", ids.@"inspections.abandoned", ids.@"inspections.waiting" };
 pub const claims_id = ids.@"inspections.claims";
 pub const toasts_id = ids.@"inspections.toasts";
@@ -283,13 +287,64 @@ pub fn captureId(position: u32) zui.Id {
 const thumbnail_width = 128;
 const thumbnail_height = 96;
 const caption_height = 22;
-const tile_gap = 8;
-const tile_pitch = thumbnail_height + caption_height + tile_gap;
+const caption_padding = 2;
+const caption_text_gap = 4;
+const tile_caption_gap = 2;
+pub const tile_gap = 8;
+const chosen_ring_width = 2;
+const hovered_ring_width = 1;
+const ring_offset = 1;
+const widest_container_name = "MSKU 888888 8";
+
 const side_width = 300;
 const pane_gap = 12;
 const grid_panel_padding = 4;
 const picture_height = 190;
 const loupe_size: [2]f32 = .{ 480, 360 };
+
+comptime {
+    std.debug.assert(2 * (ring_offset + chosen_ring_width) <= tile_gap);
+}
+
+/// What a photo's corners are: the design's `image` role, fitted to the photo's size.
+const PhotoCorners = struct {
+    radius: f32,
+    shape: zui.CornerShape,
+
+    fn fitted(radii: zui.CornerRadius, shape: zui.CornerShape, size: [2]f32) PhotoCorners {
+        return .{ .radius = shape.radiusIn(radii, .{ .width = size[0], .height = size[1] }).top_left, .shape = shape };
+    }
+
+    /// How far in from two sides a point lies clear of the corner.
+    fn clearance(corners: PhotoCorners) f32 {
+        if (corners.radius == 0) return 0;
+        const inset = @max(corners.shape.insetAtDiagonal(), zui.CornerShape.round.insetAtDiagonal());
+        return @ceil(corners.radius * inset) + 1;
+    }
+};
+
+const TileSize = struct {
+    picture: [2]f32,
+    caption_height: f32,
+    stacked_caption: bool,
+
+    fn height(size: TileSize) f32 {
+        return size.picture[1] + tile_caption_gap + size.caption_height;
+    }
+
+    fn pitch(size: TileSize) f32 {
+        return size.height() + tile_gap;
+    }
+};
+
+fn verdictKey(verdict: Verdict) Messages.Key {
+    return switch (verdict) {
+        .clear => .inspections_verdict_clear,
+        .damage => .inspections_verdict_damage,
+        .hold => .inspections_verdict_hold,
+        .unsorted => .inspections_verdict_to_inspect,
+    };
+}
 
 pub fn Using(comptime kit: type) type {
     const Ui = kit.Ui;
@@ -533,9 +588,11 @@ pub fn Using(comptime kit: type) type {
             fn grid(page: *Inspections, ui: *Ui, shell: *const Shell, photos: anytype, on_screen: anytype, dragged: *?Capture) void {
                 const colors = shell.colors;
                 const list = page.captures();
+                const size = tileSizeOf(ui, shell, page.ledger.count != 0);
+                const tile_pitch = size.pitch();
                 const viewport = ui.rectOf(grid_id) orelse zui.Rect{ .width = screenWidth(ui) - side_width - pane_gap - grid_panel_padding, .height = 600 };
                 const tiles_width = viewport.width - tile_gap - shell.scrollStripRoom(ui);
-                page.columns = @max(1, @as(u32, @intFromFloat(@max(0, tiles_width) / (thumbnail_width + tile_gap))));
+                page.columns = @max(1, @as(u32, @intFromFloat(@max(0, tiles_width) / (size.picture[0] + tile_gap))));
                 const columns = page.columns;
                 const total_rows = (list.count() + columns - 1) / columns;
                 const content_height = @as(f32, @floatFromInt(total_rows)) * tile_pitch + tile_gap;
@@ -578,7 +635,7 @@ pub fn Using(comptime kit: type) type {
                             const capture = list.at(position);
                             const status = photos.get(capture.key());
                             on_screen.getPtr(std.meta.activeTag(status)).* += 1;
-                            if (page.tile(ui, shell, position, capture, status)) dragged.* = capture;
+                            if (page.tile(ui, shell, position, capture, status, size)) dragged.* = capture;
                         }
                     }
                     ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(@as(f32, @floatFromInt(total_rows - last_row)) * tile_pitch) } } });
@@ -586,8 +643,7 @@ pub fn Using(comptime kit: type) type {
                 if (page.loupe_open and list.count() != 0) page.loupe(ui, shell, list.at(page.selected), photos.get(list.at(page.selected).key()));
             }
 
-            fn tile(page: *Inspections, ui: *Ui, shell: *const Shell, position: u32, capture: Capture, status: PhotoLoads.Status) bool {
-                const colors = shell.colors;
+            fn tile(page: *Inspections, ui: *Ui, shell: *const Shell, position: u32, capture: Capture, status: PhotoLoads.Status, size: TileSize) bool {
                 const id = captureId(position);
                 const verdict = page.verdictOf(capture);
                 const is_selected = position == page.selected;
@@ -595,12 +651,6 @@ pub fn Using(comptime kit: type) type {
                 const is_dragged = ui.dragging(id) != null;
                 if (is_dragged) ui.startDrag(id, CaptureDrag{ .key = capture.key() });
 
-                const ring: ?zui.Color = if (is_selected) colors.get(.accent) else switch (verdict) {
-                    .clear => colors.get(.success),
-                    .damage => colors.get(.warning),
-                    .hold => colors.get(.danger),
-                    .unsorted => if (ui.hovered(id)) colors.get(.on_surface_muted) else null,
-                };
                 var name_bytes: [24]u8 = undefined;
                 const name = std.fmt.bufPrint(&name_bytes, "{f}", .{capture.container}) catch "";
                 ui.open(.{
@@ -608,26 +658,25 @@ pub fn Using(comptime kit: type) type {
                     .interactive = true,
                     .cursor = if (is_dragged) .grabbing else .pointer,
                     .gestures = .{ .drag = true },
-                    .semantics = .{ .role = .option, .label = name, .state = .{ .selected = is_selected } },
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(thumbnail_width), .height = .fixed(thumbnail_height + caption_height) }, .child_gap = 2 },
+                    .semantics = .{ .role = .option, .label = name, .value = .{ .text = verdictWord(shell, verdict) }, .state = .{ .selected = is_selected } },
+                    .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(size.picture[0]), .height = .fixed(size.height()) }, .child_gap = tile_caption_gap },
                 });
                 defer ui.close();
                 {
+                    const corners = photoCornersOf(shell, size.picture);
                     ui.open(.{
-                        .layout = .{ .sizing = .{ .width = .fixed(thumbnail_width), .height = .fixed(thumbnail_height) }, .padding = .all(if (ring != null) 2 else 0) },
-                        .decoration = .{ .background = ring, .corner_radius = .all(6) },
+                        .layout = .{ .sizing = .{ .width = .fixed(size.picture[0]), .height = .fixed(size.picture[1]) } },
+                        .decoration = .{
+                            .border = ringOf(ui, shell, id, is_selected),
+                            .corner_radius = .all(corners.radius),
+                            .corner_shape = corners.shape,
+                            .nested_corners = .{ .lead = .itself, .painted_at_rest = false },
+                        },
                     });
                     defer ui.close();
-                    const inner: [2]f32 = if (ring != null) .{ thumbnail_width - 4, thumbnail_height - 4 } else .{ thumbnail_width, thumbnail_height };
-                    picture(ui, shell, id.child("picture"), status, inner, 4);
+                    picture(ui, shell, id.child("picture"), status, size.picture);
                 }
-                {
-                    ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(caption_height) }, .padding = .{ .left = 2, .right = 2 }, .child_gap = 4, .child_alignment = .{ .y = .center } } });
-                    defer ui.close();
-                    shell.labelColored(ui, .tiny, if (is_selected) colors.get(.on_surface) else colors.get(.on_surface_muted), name);
-                    shell.spacer(ui);
-                    if (capture.ledger_index != null) shell.labelColored(ui, .tiny, colors.get(.on_surface), shell.message(.inspections_tile_held, .{}));
-                }
+                caption(ui, shell, size, name, verdict, is_selected, capture.ledger_index != null);
                 return is_dragged;
             }
 
@@ -644,7 +693,7 @@ pub fn Using(comptime kit: type) type {
                     shell.openCard(ui, "", .{ .width = .grow });
                     defer ui.close();
                     const capture = list.at(page.selected);
-                    picture(ui, shell, ids.@"inspections.picture", photos.get(capture.key()), .{ side_width - 34, picture_height }, 6);
+                    picture(ui, shell, ids.@"inspections.picture", photos.get(capture.key()), .{ side_width - 34, picture_height });
                     ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                     shell.print(ui, .heading, "{f}", .{capture.container});
                     shell.spacer(ui);
@@ -771,10 +820,10 @@ pub fn Using(comptime kit: type) type {
                     .floating = .{ .attach_to = .parent, .offset = .{ 24, 24 }, .z = 60 },
                     .semantics = .{ .role = .dialog, .label = shell.message(.inspections_loupe, .{}) },
                     .layout = .{ .direction = .top_to_bottom, .padding = .all(12), .child_gap = 8 },
-                    .decoration = .{ .background = colors.get(.surface_raised), .border = .{ .color = colors.get(.accent), .widths = .all(1) }, .corner_radius = .all(10) },
+                    .decoration = .{ .background = colors.get(.surface_raised), .border = .{ .color = colors.get(.accent), .widths = .all(1) }, .corner_radius = .all(10), .nested_corners = .{ .lead = .children } },
                 });
                 defer ui.close();
-                picture(ui, shell, ids.@"inspections.loupe.picture", status, loupe_size, 6);
+                picture(ui, shell, ids.@"inspections.loupe.picture", status, loupe_size);
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = 8, .child_alignment = .{ .y = .center } } });
                 shell.print(ui, .heading, "{f}", .{capture.container});
                 shell.spacer(ui);
@@ -784,48 +833,144 @@ pub fn Using(comptime kit: type) type {
             }
         };
 
-        fn picture(ui: *Ui, shell: *const Shell, id: zui.Id, status: PhotoLoads.Status, size: [2]f32, radius: f32) void {
+        fn photoCornersOf(shell: *const Shell, size: [2]f32) PhotoCorners {
+            return .fitted(shell.tokens.corner_radii.get(.image), shell.tokens.corner_shapes.get(.image), size);
+        }
+
+        fn verdictWord(shell: *const Shell, verdict: Verdict) []const u8 {
+            return messages_module.plainText(shell.messages, verdictKey(verdict));
+        }
+
+        /// Sized for the widest container name beside the widest verdict at the text scale, and for a held mark when a customs hold is listed.
+        fn tileSizeOf(ui: *Ui, shell: *const Shell, has_held_captures: bool) TileSize {
+            const text = shell.style(.tiny, shell.colors.get(.on_surface));
+            const line = @ceil(ui.measureText("Ag", text)[1]);
+            var widest_marks: f32 = 0;
+            for ([_]Verdict{ .clear, .damage, .hold }) |verdict| widest_marks = @max(widest_marks, marksWidth(ui, shell, verdict, has_held_captures));
+            const name_width = ui.measureText(widest_container_name, text)[0];
+            const room = thumbnail_width - 2 * caption_padding;
+            const stacked = name_width + caption_text_gap + widest_marks > room;
+            const lines: f32 = if (stacked) 2 else 1;
+            return .{
+                .picture = .{ thumbnail_width, thumbnail_height },
+                .caption_height = @max(caption_height, lines * line + 2 * caption_padding),
+                .stacked_caption = stacked,
+            };
+        }
+
+        fn marksWidth(ui: *Ui, shell: *const Shell, verdict: Verdict, held: bool) f32 {
+            const text = shell.style(.tiny, shell.colors.get(.on_surface));
+            var width: f32 = 0;
+            if (verdict != .unsorted) width += ui.measureText(verdictWord(shell, verdict), text)[0];
+            if (held) {
+                if (width > 0) width += caption_text_gap;
+                width += ui.measureText(messages_module.plainText(shell.messages, .inspections_tile_held), text)[0];
+            }
+            return width;
+        }
+
+        fn ringOf(ui: *Ui, shell: *const Shell, id: zui.Id, is_selected: bool) ?zui.Border {
+            if (is_selected) return .{ .color = shell.colors.get(.accent), .widths = .all(chosen_ring_width), .offset = ring_offset };
+            if (ui.hovered(id)) return .{ .color = shell.colors.get(.on_surface_muted), .widths = .all(hovered_ring_width), .offset = ring_offset };
+            return null;
+        }
+
+        fn caption(ui: *Ui, shell: *const Shell, size: TileSize, name: []const u8, verdict: Verdict, is_selected: bool, held: bool) void {
             const colors = shell.colors;
+            const name_color = if (is_selected) colors.get(.on_surface) else colors.get(.on_surface_muted);
+            const room = size.picture[0] - 2 * caption_padding;
+            const marks = marksWidth(ui, shell, verdict, held);
+            const caption_layout: zui.Layout = .{
+                .direction = if (size.stacked_caption) .top_to_bottom else .left_to_right,
+                .sizing = .{ .width = .grow, .height = .fixed(size.caption_height) },
+                .padding = .{ .left = caption_padding, .right = caption_padding, .top = if (size.stacked_caption) caption_padding else 0 },
+                .child_gap = if (size.stacked_caption) 0 else caption_text_gap,
+                .child_alignment = .{ .y = if (size.stacked_caption) .start else .center },
+            };
+            ui.open(.{ .layout = caption_layout });
+            defer ui.close();
+            if (size.stacked_caption) {
+                captionName(ui, shell, name, name_color, room);
+                if (marks == 0) return;
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_gap = caption_text_gap } });
+                defer ui.close();
+                drawMarks(ui, shell, verdict, held, .spread);
+            } else {
+                const marks_gap: f32 = if (marks > 0) caption_text_gap else 0;
+                captionName(ui, shell, name, name_color, room - marks - marks_gap);
+                shell.spacer(ui);
+                drawMarks(ui, shell, verdict, held, .together);
+            }
+        }
+
+        fn captionName(ui: *Ui, shell: *const Shell, name: []const u8, color: zui.Color, room: f32) void {
+            var text = shell.style(.tiny, color);
+            text.wrap = .none;
+            const width = ui.measureText(name, text)[0];
+            if (width > room and room > 0) text.size = @floor(text.size * room / width);
+            ui.text(name, text);
+        }
+
+        fn drawMarks(ui: *Ui, shell: *const Shell, verdict: Verdict, held: bool, spacing: enum { together, spread }) void {
+            if (verdict != .unsorted) shell.labelColored(ui, .tiny, verdictEmphasis(verdict).text(shell.colors), verdictWord(shell, verdict));
+            if (verdict != .unsorted and held and spacing == .spread) shell.spacer(ui);
+            if (held) shell.labelColored(ui, .tiny, shell.colors.get(.on_surface), messages_module.plainText(shell.messages, .inspections_tile_held));
+        }
+
+        fn verdictEmphasis(verdict: Verdict) kit.Emphasis {
+            return switch (verdict) {
+                .clear => .success,
+                .damage => .warning,
+                .hold => .danger,
+                .unsorted => .neutral,
+            };
+        }
+
+        fn picture(ui: *Ui, shell: *const Shell, id: zui.Id, status: PhotoLoads.Status, size: [2]f32) void {
+            const colors = shell.colors;
+            const corners = photoCornersOf(shell, size);
             switch (status) {
-                .ready => |photo| containerPhoto(ui, photo, size, radius),
+                .ready => |photo| containerPhoto(ui, id, photo, size, corners),
                 .idle => shell.widgets.skeleton(ui, id, .{ .shape = .{ .block_aspect = size[0] / size[1] }, .width = .fixed(size[0]), .label = shell.message(.inspections_waiting_label, .{}) }),
                 .running => |progress| {
-                    ui.open(placeholderOf(shell, size, radius));
+                    ui.open(placeholderOf(shell, id, size, corners));
                     defer ui.close();
-                    shell.widgets.progressBar(ui, id, progress, .{ .label = shell.message(.inspections_decoding, .{}), .width = .fixed(size[0] * 0.6) });
+                    shell.widgets.progressBar(ui, id.child("progress"), progress, .{ .label = shell.message(.inspections_decoding, .{}), .width = .fixed(size[0] * 0.6) });
                 },
                 .failed, .canceled => {
-                    ui.open(placeholderOf(shell, size, radius));
+                    ui.open(placeholderOf(shell, id, size, corners));
                     defer ui.close();
                     shell.labelColored(ui, .tiny, colors.get(.on_surface_muted), shell.message(.inspections_not_decoded, .{}));
                 },
             }
         }
 
-        fn placeholderOf(shell: *const Shell, size: [2]f32, radius: f32) Ui.Element {
+        fn placeholderOf(shell: *const Shell, id: zui.Id, size: [2]f32, corners: PhotoCorners) Ui.Element {
             return .{
+                .id = id,
                 .layout = .{ .sizing = .{ .width = .fixed(size[0]), .height = .fixed(size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
-                .decoration = .{ .background = shell.colors.get(.surface_sunken), .corner_radius = .all(radius) },
+                .decoration = .{ .background = shell.colors.get(.surface_sunken), .corner_radius = .all(corners.radius), .corner_shape = corners.shape },
             };
         }
 
-        fn containerPhoto(ui: *Ui, photo: GatePhoto, size: [2]f32, radius: f32) void {
+        fn containerPhoto(ui: *Ui, id: zui.Id, photo: GatePhoto, size: [2]f32, corners: PhotoCorners) void {
             const width = size[0];
             const height = size[1];
             const sky: Ui.Effects = .{ .gradient = .{ .from = photo.sky_top, .to = photo.sky_bottom, .angle = std.math.pi / 2.0 } };
             ui.open(.{
+                .id = id,
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(width), .height = .fixed(height) } },
-                .decoration = .{ .background = photo.sky_top.mix(photo.sky_bottom, 0.5), .corner_radius = .all(radius) },
+                .decoration = .{ .background = photo.sky_top.mix(photo.sky_bottom, 0.5), .corner_radius = .all(corners.radius), .corner_shape = corners.shape },
                 .effects = &sky,
                 .clip = .both,
             });
             defer ui.close();
-            const apron_top = @round(height * 0.72);
-            floatingBox(ui, .{ 0, apron_top }, .{ width, height - apron_top }, photo.apron, 0);
-            const body_x = @round(width * photo.body_left);
-            const body_y = @round(height * photo.body_top);
-            const body_width = @round(width * photo.body_width);
-            const body_height = @round(height * photo.body_height);
+            apron(ui, size, zui_widgets.wholeSteps(ui, @round(height * 0.72), .y), photo.apron, corners);
+            const clearance = corners.clearance();
+            const body_x = @max(@round(width * photo.body_left), clearance);
+            const body_y = @max(@round(height * photo.body_top), clearance);
+            const body_width = @min(@round(width * photo.body_left) + @round(width * photo.body_width), width - clearance) - body_x;
+            const body_height = @min(@round(height * photo.body_top) + @round(height * photo.body_height), height - clearance) - body_y;
             floatingBox(ui, .{ body_x, body_y }, .{ body_width, body_height }, photo.body, 1);
             const ribs = 7;
             const rib_width = @max(1, @round(body_width / 60));
@@ -836,12 +981,35 @@ pub fn Using(comptime kit: type) type {
             floatingBox(ui, .{ body_x + @round(body_width * 0.05), body_y + @round(body_height * 0.1) }, .{ @round(body_width * 0.22), @max(2, @round(body_height * 0.12)) }, photo.plate, 0);
             if (photo.dent) |dent| {
                 const side = @round(body_height * dent.size * 2);
+                const dent_width = side * 1.4;
                 ui.box(.{
-                    .floating = .{ .offset = .{ body_x + @round(body_width * dent.across), body_y + @round(body_height * dent.down) }, .clip = .target, .capture = false },
-                    .layout = .{ .sizing = .{ .width = .fixed(side * 1.4), .height = .fixed(side) } },
+                    .floating = .{
+                        .offset = .{
+                            @min(body_x + @round(body_width * dent.across), body_x + body_width - dent_width),
+                            @min(body_y + @round(body_height * dent.down), body_y + body_height - side),
+                        },
+                        .clip = .target,
+                        .capture = false,
+                    },
+                    .layout = .{ .sizing = .{ .width = .fixed(dent_width), .height = .fixed(side) } },
                     .decoration = .{ .background = photo.rib.mix(.black, 0.45), .corner_radius = .all(side / 2) },
                 });
             }
+        }
+
+        /// The photo's bottom band: the visible slice of a box as large as the photo, so its lower corners are the photo's.
+        fn apron(ui: *Ui, size: [2]f32, top: f32, color: zui.Color, corners: PhotoCorners) void {
+            ui.open(.{
+                .floating = .{ .offset = .{ 0, top }, .clip = .target, .capture = false },
+                .layout = .{ .sizing = .{ .width = .fixed(size[0]), .height = .fixed(size[1] - top) } },
+                .clip = .both,
+            });
+            defer ui.close();
+            ui.box(.{
+                .floating = .{ .offset = .{ 0, -top }, .clip = .target, .capture = false },
+                .layout = .{ .sizing = .{ .width = .fixed(size[0]), .height = .fixed(size[1]) } },
+                .decoration = .{ .background = color, .corner_radius = .all(corners.radius), .corner_shape = corners.shape },
+            });
         }
 
         fn floatingBox(ui: *Ui, offset: [2]f32, size: [2]f32, color: zui.Color, radius: f32) void {
@@ -859,10 +1027,10 @@ pub fn Using(comptime kit: type) type {
                 .id = ids.@"inspections.ghost",
                 .floating = .{ .attach_to = .root, .offset = .{ pointer.position[0] + 14, pointer.position[1] + 14 }, .z = 400, .capture = false },
                 .layout = .{ .direction = .top_to_bottom, .padding = .all(6), .child_gap = 4 },
-                .decoration = .{ .background = colors.get(.surface_raised), .border = .{ .color = colors.get(.accent), .widths = .all(1) }, .corner_radius = .all(8) },
+                .decoration = .{ .background = colors.get(.surface_raised), .border = .{ .color = colors.get(.accent), .widths = .all(1) }, .corner_radius = .all(8), .nested_corners = .{ .lead = .children } },
             });
             defer ui.close();
-            picture(ui, shell, ids.@"inspections.ghost".child("picture"), status, .{ 96, 72 }, 4);
+            picture(ui, shell, ids.@"inspections.ghost".child("picture"), status, .{ 96, 72 });
             shell.print(ui, .tiny, "{f}", .{capture.container});
         }
     };
