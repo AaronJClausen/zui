@@ -9090,6 +9090,18 @@ movement, the clipboard through the host, multiple lines and IME
 composition, through the text-input session (§7.4): each field publishes
 its text, selection and purpose, and applies the host's edits.
 
+A field draws its value as one line, or its masks as the same runs
+wherever the caret is, so no letter moves as the caret does. The caret
+floats over the line at the end of what is before it, on whole device
+pixels, clipped and scrolled with the line, which keeps the caret's
+width free after its last letter. Among a terminal's cells it lies
+beneath the letters, since it would blank the one it covered. A text
+being composed is drawn at the caret, underlined, and only it moves the
+letters after it. The caret's place, and the boundary nearest a click,
+are measured from the line's left in either direction, as the glyphs are
+laid; right to left the line still starts and scrolls from the field's
+right edge.
+
 A module's components draw through the same `Widgets`: `icon` draws the
 skin's icon, and an overlay or a floating part of another module follows
 the rule above through stacking contexts alone. `zui_widgets.data_parts`

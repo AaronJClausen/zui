@@ -1851,6 +1851,245 @@ test "dragging a number stepper's value sideways scrubs a step for every four un
     _ = try driver.frame(&app, Nights.declare, &.{.{ .pointer_up = .{ .pointer = mouse(driver, .{ start[0] + 100, start[1] }) } }});
 }
 
+const EditedField = struct {
+    const id: zui.Id = .of("edited");
+    const wide = 780;
+    const narrow = 160;
+
+    bytes: [64]u8 = undefined,
+    text: zui_widgets.EditableText = undefined,
+    tokens: zui.design.Tokens(Ui, void) = .{},
+    purpose: zui.TextPurpose = .text,
+    width: f32 = wide,
+
+    fn resolve(app: *EditedField, value: []const u8, text_scale: f32) void {
+        app.text = .init(&app.bytes, value);
+        _ = zui_design.resolve(zui_design.default, .{ .text_scale = text_scale }, &app.tokens);
+    }
+
+    fn declare(app: *EditedField, ui: *Ui) void {
+        const used: Widgets = .{ .skin = .{ .tokens = &app.tokens } };
+        ui.open(.{ .layout = .{ .sizing = .{ .width = .fixed(app.width) }, .padding = .all(16) } });
+        _ = used.textField(ui, id, &app.text, .{ .label = "Name", .purpose = app.purpose });
+        ui.close();
+    }
+
+    fn reading(direction: zui.ReadingDirection) zui.Event {
+        return .{ .environment = .{ .direction = direction } };
+    }
+
+    fn onlyLine(frame: *const Ui.Frame) !Ui.RenderCommand {
+        var line: ?Ui.RenderCommand = null;
+        for (frame.commands()) |command| {
+            if (command.payload != .text) continue;
+            if (line != null) return error.ValueDrawnInPieces;
+            line = command;
+        }
+        return line orelse error.ValueNotDrawn;
+    }
+
+    fn caretOf(frame: *const Ui.Frame) !zui.Rect {
+        return frame.rectOf(id.child("caret")) orelse error.NoCaret;
+    }
+
+    fn click(app: *EditedField, driver: *zui_testing.Driver(Ui), x: f32) !u32 {
+        const field = driver.ui.rectOf(id).?;
+        const frame = try driver.clickAt(app, declare, id, .{ (x - field.x) / field.width, 0.5 });
+        return frame.requests().text_input.?.selection[1];
+    }
+};
+
+const field_scales = [_]f32{ 1, 1.25, 1.5, 2 };
+const field_text_scales = [_]f32{ 1, 1.1, 2 };
+const directions = [_]zui.ReadingDirection{ .left_to_right, .right_to_left };
+
+test "every glyph of a field's value holds still as its caret comes, passes and leaves, the caret on whole pixels" {
+    const value = "Ada Lovelace";
+    for (field_scales) |scale| for (field_text_scales) |text_scale| for (directions) |direction| for ([_]zui.TextPurpose{ .text, .password }) |purpose| {
+        errdefer std.debug.print("at a scale of {d}, a text scale of {d}, {t}, {t}\n", .{ scale, text_scale, direction, purpose });
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        driver.scale = @splat(scale);
+        var app: EditedField = .{ .purpose = purpose };
+        app.resolve(value, text_scale);
+        _ = try driver.frame(&app, EditedField.declare, &.{EditedField.reading(direction)});
+        const at_rest = try EditedField.onlyLine(try driver.frame(&app, EditedField.declare, &.{}));
+        const shown = if (purpose == .password) SignIn.mask ** value.len else value;
+        try testing.expectEqualStrings(shown, at_rest.payload.text.content);
+
+        _ = try driver.focus(&app, EditedField.declare, EditedField.id);
+        const advance = fixture.text.zuiMeasure(if (purpose == .password) SignIn.mask else "a", .{ .font = 0, .size = at_rest.payload.text.style.size, .letter_spacing = at_rest.payload.text.style.letter_spacing })[0];
+        var before: usize = value.len;
+        while (true) : (before -= 1) {
+            errdefer std.debug.print("with {d} characters before the caret\n", .{before});
+            const frame = try driver.frame(&app, EditedField.declare, &.{});
+            const line = try EditedField.onlyLine(frame);
+            try testing.expectEqual(at_rest.bounds, line.bounds);
+            try testing.expectEqualStrings(shown, line.payload.text.content);
+            const caret = try EditedField.caretOf(frame);
+            const steps_from_text = (caret.x - line.bounds.x) * scale;
+            try testing.expectApproxEqAbs(@floor(@as(f32, @floatFromInt(before)) * advance * scale + 0.5 + 1.0 / 512.0), steps_from_text, 0.01);
+            try testing.expectApproxEqAbs(@round(caret.x * scale), caret.x * scale, 0.01);
+            try testing.expectEqual(caret, frame.requests().text_input.?.caret);
+            const visible = frame.rectOf(EditedField.id.child("scroll")).?;
+            try testing.expect(caret.x >= visible.x - 0.01 and caret.x + caret.width <= visible.x + visible.width + 0.01);
+            if (before == 0) break;
+            _ = try driver.pressKeys(&app, EditedField.declare, &.{.left});
+        }
+
+        fixture.ui.requestFocus(.none);
+        _ = try driver.frame(&app, EditedField.declare, &.{});
+        const left = try driver.frame(&app, EditedField.declare, &.{});
+        try testing.expect(!fixture.ui.focused(EditedField.id));
+        try testing.expectEqual(at_rest.bounds, (try EditedField.onlyLine(left)).bounds);
+    };
+}
+
+test "a mask drawn in several runs keeps its glyphs still and its caret at the end of what is before it" {
+    const masks_in_a_run = 32;
+    for (field_scales) |scale| for (field_text_scales) |text_scale| for (directions) |direction| {
+        errdefer std.debug.print("at a scale of {d}, a text scale of {d}, {t}\n", .{ scale, text_scale, direction });
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        driver.scale = @splat(scale);
+        driver.viewport = .{ 3000, 600 };
+        var app: EditedField = .{ .purpose = .password, .width = 2800 };
+        app.resolve("0123456789" ** 4, text_scale);
+        _ = try driver.frame(&app, EditedField.declare, &.{EditedField.reading(direction)});
+        var frame = try driver.frame(&app, EditedField.declare, &.{});
+        const first = (textCommand(frame, SignIn.mask ** masks_in_a_run) orelse return error.NoFirstRun).bounds;
+        const last = (textCommand(frame, SignIn.mask ** (40 - masks_in_a_run)) orelse return error.NoLastRun).bounds;
+
+        _ = try driver.focus(&app, EditedField.declare, EditedField.id);
+        frame = try driver.frame(&app, EditedField.declare, &.{});
+        try testing.expectApproxEqAbs(last.x + last.width, (try EditedField.caretOf(frame)).x, 0.01);
+        for (0..40 - masks_in_a_run) |_| frame = try driver.pressKeys(&app, EditedField.declare, &.{.left});
+        try testing.expectApproxEqAbs(last.x, (try EditedField.caretOf(frame)).x, 0.01);
+        try testing.expectEqual(first, textCommand(frame, SignIn.mask ** masks_in_a_run).?.bounds);
+        try testing.expectEqual(last, textCommand(frame, SignIn.mask ** (40 - masks_in_a_run)).?.bounds);
+    };
+}
+
+test "a click in a field lands on the boundary nearest it, on both sides of the caret" {
+    const value = "Ada Lovelace";
+    for (field_scales) |scale| for (directions) |direction| for ([_]zui.TextPurpose{ .text, .password }) |purpose| {
+        errdefer std.debug.print("at a scale of {d}, {t}, {t}\n", .{ scale, direction, purpose });
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        driver.scale = @splat(scale);
+        var app: EditedField = .{ .purpose = purpose };
+        app.resolve(value, 1);
+        _ = try driver.frame(&app, EditedField.declare, &.{EditedField.reading(direction)});
+        const line = (try EditedField.onlyLine(try driver.frame(&app, EditedField.declare, &.{}))).bounds;
+        const advance = line.width / value.len;
+        for ([_]u32{ 0, 5, value.len }) |caret_at| for (0..value.len + 1) |nearest| for ([_]f32{ -0.4, 0.4 }) |aside| {
+            errdefer std.debug.print("a click {d} characters aside boundary {d}, the caret at {d}\n", .{ aside, nearest, caret_at });
+            try testing.expectEqual(caret_at, try app.click(driver, line.x + advance * @as(f32, @floatFromInt(caret_at))));
+            const clicked = try app.click(driver, line.x + advance * (@as(f32, @floatFromInt(nearest)) + aside));
+            try testing.expectEqual(@as(u32, @intCast(nearest)), clicked);
+        };
+    };
+}
+
+test "a text composed inside a field's value is drawn at the caret, which stands at the end of what is before it" {
+    for (field_scales) |scale| for (directions) |direction| {
+        errdefer std.debug.print("at a scale of {d}, {t}\n", .{ scale, direction });
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        driver.scale = @splat(scale);
+        var app: EditedField = .{};
+        app.resolve("Ada", 1);
+        _ = try driver.frame(&app, EditedField.declare, &.{EditedField.reading(direction)});
+        _ = try driver.focus(&app, EditedField.declare, EditedField.id);
+        _ = try driver.pressKeys(&app, EditedField.declare, &.{.left});
+        const at_rest = (try EditedField.onlyLine(try driver.frame(&app, EditedField.declare, &.{}))).bounds;
+
+        const frame = try driver.frame(&app, EditedField.declare, &.{.{ .composition = .{ .field = EditedField.id.hash, .text = "かな", .caret = 3, .at = driver.now } }});
+        const before = (textCommand(frame, "Ad") orelse return error.ValueNotDrawn).bounds;
+        const composed_before = (textCommand(frame, "か") orelse return error.CompositionNotDrawn).bounds;
+        const caret = try EditedField.caretOf(frame);
+        const composed_after = (textCommand(frame, "な") orelse return error.CompositionNotDrawn).bounds;
+        const after = (textCommand(frame, "a") orelse return error.ValueNotDrawn).bounds;
+        try testing.expectApproxEqAbs(before.x + before.width, composed_before.x, 0.01);
+        try testing.expectApproxEqAbs(composed_before.x + composed_before.width, caret.x, 0.01);
+        try testing.expectApproxEqAbs(caret.x + caret.width, composed_after.x, 0.01);
+        try testing.expectApproxEqAbs(composed_after.x + composed_after.width, after.x, 0.01);
+        try testing.expectEqual(caret, frame.requests().text_input.?.caret);
+        for ([_]zui.Id{ EditedField.id.child("composed before"), EditedField.id.child("composed after") }) |part| {
+            const underline = borderOf(frame, part) orelse return error.NoUnderline;
+            try testing.expect(underline.widths.bottom > 0);
+        }
+
+        _ = try driver.frame(&app, EditedField.declare, &.{.{ .composition = .{ .field = EditedField.id.hash, .text = "", .caret = 0, .at = driver.now } }});
+        const ended = try driver.frame(&app, EditedField.declare, &.{});
+        try testing.expectEqual(at_rest, (try EditedField.onlyLine(ended)).bounds);
+    };
+}
+
+test "a value longer than its field scrolls until its caret is seen, at both ends and between them" {
+    const value = "Ada Lovelace and Charles Babbage";
+    for (field_scales) |scale| for (field_text_scales) |text_scale| for (directions) |direction| {
+        errdefer std.debug.print("at a scale of {d}, a text scale of {d}, {t}\n", .{ scale, text_scale, direction });
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        driver.scale = @splat(scale);
+        var app: EditedField = .{ .width = EditedField.narrow };
+        app.resolve(value, text_scale);
+        _ = try driver.frame(&app, EditedField.declare, &.{EditedField.reading(direction)});
+        _ = try driver.focus(&app, EditedField.declare, EditedField.id);
+        for ([_]zui.Key{ .end, .left, .home, .right, .end, .home }) |key| {
+            errdefer std.debug.print("after {t}\n", .{key});
+            const frame = try driver.pressKeys(&app, EditedField.declare, &.{key});
+            const visible = frame.rectOf(EditedField.id.child("scroll")).?;
+            const line = (try EditedField.onlyLine(frame)).bounds;
+            const caret = try EditedField.caretOf(frame);
+            try testing.expect(line.width > visible.width);
+            try testing.expect(caret.x >= visible.x - 0.01 and caret.x + caret.width <= visible.x + visible.width + 0.01);
+            const drawn = for (frame.commands()) |command| {
+                if (command.id == EditedField.id.child("caret").hash and command.payload == .rectangle) break command.bounds;
+            } else return error.CaretNotDrawn;
+            try testing.expectEqual(caret, drawn);
+            switch (key) {
+                .home => try testing.expectApproxEqAbs(visible.x, line.x, 0.01),
+                .end => try testing.expectApproxEqAbs(line.x + line.width, caret.x, 1 / scale + 0.01),
+                else => {},
+            }
+        }
+    };
+}
+
+test "among cells a caret wide enough to fill one is drawn beneath the letter it stands before" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    driver.scale = .{ 0.25, 0.125 };
+    var app: EditedField = .{};
+    app.resolve("Ada", 1);
+    _ = try driver.frame(&app, EditedField.declare, &.{});
+    _ = try driver.focus(&app, EditedField.declare, EditedField.id);
+    const frame = try driver.pressKeys(&app, EditedField.declare, &.{.home});
+    var caret_drawn = false;
+    for (frame.commands()) |command| {
+        if (command.id == EditedField.id.child("caret").hash and command.payload == .rectangle) {
+            caret_drawn = true;
+            try testing.expectEqual(1 / driver.scale[0], command.bounds.width);
+        }
+        if (command.payload == .text) try testing.expect(caret_drawn);
+    }
+    try testing.expect(caret_drawn);
+}
+
 const Search = struct {
     const id: zui.Id = .of("search");
     bytes: [32]u8 = undefined,

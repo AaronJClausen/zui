@@ -4001,8 +4001,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             var look = mark;
             look.text.color = faded(mark.text.color, grown);
             const steps_per_unit = ui.pixelsPerUnit();
-            const draws_cells = steps_per_unit[1] < steps_per_unit[0];
-            if (draws_cells and look.glyph.len != 0) return centeredText(ui, look.glyph, singleLine(look.text), .both);
+            if (drawsCells(ui) and look.glyph.len != 0) return centeredText(ui, look.glyph, singleLine(look.text), .both);
             if (comptime Ui.RenderCommand.draws_paths) if (self.iconGlyph(.check) == null) return drawCheckPath(ui, look, box_side, grown);
             const scale = if (Ui.draws_transforms) grown else 1;
             const effects: Ui.Effects = .{ .transform = .{ .scale = @splat(scale) } };
@@ -4010,6 +4009,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             ui.open(.{ .effects = if (scale != 1) &effects else null });
             self.iconCentered(ui, .check, look, .both);
             ui.close();
+        }
+
+        fn drawsCells(ui: *const Ui) bool {
+            const steps_per_unit = ui.pixelsPerUnit();
+            return steps_per_unit[1] < steps_per_unit[0];
         }
 
         /// `side`, less a step if need be so that a square of it lands in the
@@ -4338,6 +4342,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const text_style = singleLine(field.text);
             const mask: ?[]const u8 = if (options.purpose == .password or options.purpose == .pin) options.mask else null;
             const scroll_id = id.child("scroll");
+            const line_id = id.child("line");
             const caret = ui.state(id, Caret);
             const focused = ui.focused(id) and !options.disabled;
             var result: TextFieldResult = .{ .changed = cleared };
@@ -4347,10 +4352,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (focused and !caret.was_focused) position = text.len;
             caret.was_focused = focused;
 
-            if (!options.disabled and pointerActivated(ui, id)) if (ui.pointerLocal(scroll_id)) |local| {
-                position = nearestCharacterBoundary(ui, text.slice(), mask, text_style, local[0] + ui.scrollOffset(scroll_id)[0]);
+            if (!options.disabled and pointerActivated(ui, id)) {
+                if (ui.pointerLocal(line_id)) |local| position = boundaryAt(ui, text.slice(), mask, text_style, local[0]);
                 moved_itself = true;
-            };
+            }
 
             if (focused) {
                 const edits = ui.textEdits();
@@ -4409,12 +4414,18 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const shown = shownAround(text.slice(), position, composing);
             const before = text.slice()[0..shown.before_end];
             const after = text.slice()[shown.after_start..];
+            const caret_offset = if (focused) shownWidth(ui, before, mask, text_style) + shownWidth(ui, shown.composed_before, mask, text_style) else 0;
             if (focused) if (ui.rectOf(scroll_id)) |visible| {
-                const caret_left = shownWidth(ui, before, mask, text_style) + shownWidth(ui, shown.composed_before, mask, text_style);
-                const caret_right = caret_left + caret_look.size[0];
+                const from_leading_edge = if (!ui.mirrored())
+                    caret_offset
+                else if (composing == null)
+                    shownWidth(ui, text.slice(), mask, text_style) - caret_offset
+                else
+                    shownWidth(ui, shown.composed_after, mask, text_style) + shownWidth(ui, after, mask, text_style);
+                const past_caret = from_leading_edge + wholeSteps(ui, caret_look.size[0], .x);
                 var offset = ui.scrollOffset(scroll_id);
-                if (caret_left < offset[0]) offset[0] = caret_left;
-                if (caret_right > offset[0] + visible.width) offset[0] = caret_right - visible.width;
+                if (from_leading_edge < offset[0]) offset[0] = from_leading_edge;
+                if (past_caret > offset[0] + visible.width) offset[0] = past_caret - visible.width;
                 ui.setScrollOffset(scroll_id, offset);
             };
 
@@ -4440,22 +4451,43 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .layout = .{ .sizing = .grow_both, .padding = linePadding(ui, text_style), .child_alignment = .{ .y = .center } },
             });
             const placeholder_visible = text.len == 0 and composing == null and options.placeholder.len != 0;
-            if (text.len == 0 and !focused) {
-                if (placeholder_visible) ui.text(options.placeholder, singleLine(self.style(ui, .text_field_placeholder, state).text));
-            } else {
-                shownText(ui, before, mask, text_style);
-                composedText(ui, id.child("composed before"), shown.composed_before, mask, text_style);
-                ui.box(.{
-                    .id = id.child("caret"),
-                    .floating = if (placeholder_visible) .{ .anchor = .center_left, .attach_point = .center_left, .capture = false } else null,
-                    .decoration = .{
-                        .background = if (caret_shown) caret_look.background else null,
+            const caret_box: Ui.Element = .{
+                .id = id.child("caret"),
+                .floating = if (composing == null) .{ .anchor = .center_left, .attach_point = .center_left, .offset = .{ caret_offset, 0 }, .z = 0, .capture = false, .clip = .target } else null,
+                .decoration = .{ .background = if (caret_shown) caret_look.background else null },
+                .layout = .{ .sizing = .{ .width = .fixed(caret_look.size[0]), .height = .fixed(text_style.size) } },
+            };
+            // A caret as wide as a cell would blank the letter it is drawn over.
+            const caret_beneath = focused and drawsCells(ui);
+            const caret_over = focused and !caret_beneath;
+            if (placeholder_visible) {
+                if (caret_beneath) ui.box(caret_box);
+                ui.text(options.placeholder, singleLine(self.style(ui, .text_field_placeholder, state).text));
+                if (caret_over) ui.box(caret_box);
+            } else if (text.len != 0 or focused) {
+                ui.open(.{
+                    .id = line_id,
+                    .layout = .{
+                        .sizing = .{ .height = .grow },
+                        // Room for a floating caret after the last letter.
+                        .padding = .{ .right = if (composing == null) caret_look.size[0] else 0 },
+                        .child_alignment = .{ .y = .center },
+                        // Glyphs are laid from left to right in either direction.
+                        .mirrored = .no,
                     },
-                    .layout = .{ .sizing = .{ .width = .fixed(caret_look.size[0]), .height = .fixed(text_style.size) } },
                 });
-                composedText(ui, id.child("composed after"), shown.composed_after, mask, text_style);
-                shownText(ui, after, mask, text_style);
-                if (placeholder_visible) ui.text(options.placeholder, singleLine(self.style(ui, .text_field_placeholder, state).text));
+                if (composing == null) {
+                    if (caret_beneath) ui.box(caret_box);
+                    shownText(ui, text.slice(), mask, text_style);
+                    if (caret_over) ui.box(caret_box);
+                } else {
+                    shownText(ui, before, mask, text_style);
+                    composedText(ui, id.child("composed before"), shown.composed_before, mask, text_style);
+                    ui.box(caret_box);
+                    composedText(ui, id.child("composed after"), shown.composed_after, mask, text_style);
+                    shownText(ui, after, mask, text_style);
+                }
+                ui.close();
             }
             ui.close();
             if (options.trailing.len != 0) textOnBaseline(ui, options.trailing, singleLine(self.style(ui, .text_field_trailing, state).text), text_style);
@@ -4566,25 +4598,38 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             return buffer[0 .. kept * mask.len];
         }
 
-        fn shownWidth(ui: *Ui, text: []const u8, mask: ?[]const u8, text_style: TextStyle) f32 {
-            if (text.len == 0) return 0;
-            const shown_mask = mask orelse return ui.measureText(text, text_style)[0];
+        /// Where a caret at `position` of `text` stands, from the left of the
+        /// line `shownText` draws.
+        fn caretOffset(ui: *Ui, text: []const u8, position: usize, mask: ?[]const u8, text_style: TextStyle) f32 {
+            if (position == 0) return 0;
+            const shown_mask = mask orelse return ui.measureText(text[0..position], text_style)[0];
             if (shown_mask.len == 0) return 0;
-            return @as(f32, @floatFromInt(characterCount(text))) * ui.measureText(shown_mask, text_style)[0];
+            const masks_before = characterCount(text[0..position]);
+            const masks_in_run = @max(masked_run_bytes / shown_mask.len, 1);
+            const mask_width = ui.measureText(shown_mask, text_style)[0];
+            const run_width = wholeSteps(ui, @as(f32, @floatFromInt(masks_in_run)) * mask_width, .x);
+            return @as(f32, @floatFromInt(masks_before / masks_in_run)) * run_width + @as(f32, @floatFromInt(masks_before % masks_in_run)) * mask_width;
         }
 
-        fn nearestCharacterBoundary(ui: *Ui, text: []const u8, mask: ?[]const u8, text_style: TextStyle, x: f32) usize {
+        /// The width `shownText` takes, in whole device steps as laid out.
+        fn shownWidth(ui: *Ui, text: []const u8, mask: ?[]const u8, text_style: TextStyle) f32 {
+            return wholeSteps(ui, caretOffset(ui, text, text.len, mask, text_style), .x);
+        }
+
+        /// The boundary of `text` whose caret stands nearest `x`, the earlier of
+        /// two as near.
+        fn boundaryAt(ui: *Ui, text: []const u8, mask: ?[]const u8, text_style: TextStyle, x: f32) usize {
             var nearest: usize = 0;
             var nearest_distance = @abs(x);
             var boundary: usize = 0;
             while (boundary < text.len) {
                 boundary = nextBoundary(text, boundary);
-                const width = shownWidth(ui, text[0..boundary], mask, text_style);
-                const distance = @abs(width - x);
+                const offset = caretOffset(ui, text, boundary, mask, text_style);
+                const distance = @abs(offset - x);
                 if (distance < nearest_distance) {
                     nearest = boundary;
                     nearest_distance = distance;
-                } else if (width > x) break;
+                } else if (offset > x) break;
             }
             return nearest;
         }
