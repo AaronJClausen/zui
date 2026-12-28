@@ -80,7 +80,7 @@ const burst_gap_seconds = 600;
 pub const grid_cap_step_kilowatts = 250;
 pub const lowest_grid_cap_kilowatts = 2_500;
 pub const highest_grid_cap_kilowatts = 6_500;
-const side_width = 320;
+const side_width = 328;
 
 const commodity_names = [_][]const u8{ "bunker fuel", "freight index", "grain", "iron ore" };
 

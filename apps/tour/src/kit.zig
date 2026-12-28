@@ -498,6 +498,9 @@ pub fn Kit(comptime spec: Spec) type {
                 scrolled.layout.?.direction = .top_to_bottom;
                 var filling = content;
                 filling.sizing = .grow_both;
+                // Otherwise one long word widens every row, past where the view
+                // is cut off.
+                if (!view.scroll.?.horizontal) filling.sizing.width.max = view.layout.?.sizing.width.max;
                 ui.open(scrolled);
                 ui.open(.{ .id = ScrollPane.contentId(view.id), .layout = filling });
                 return .{ .widgets = self.widgets, .id = view.id, .scroll = view.scroll.? };
