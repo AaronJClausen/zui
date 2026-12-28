@@ -310,7 +310,9 @@ pub const FrameTraits = packed struct(u8) {
     /// The layout rounded the parts of a length that is not whole device
     /// steps itself, so boxes on them do not show that it is not.
     hid_a_fraction: bool = false,
-    unused: u2 = 0,
+    /// An element called `padWhenOverflowing` or `keepAsWideAs`.
+    follows_sizes: bool = false,
+    unused: u1 = 0,
 };
 
 pub const ElementFlags = packed struct(u32) {
@@ -1080,6 +1082,7 @@ pub fn Context(comptime config: Config) type {
         } else struct {};
 
         pub const Tracks = layout.WidthTracks(Index, max_elements);
+        pub const SizeFollowers = layout.SizeFollowers(Index, max_elements);
 
         const Memory = struct {
             frames: [config.frames_in_flight]FrameSlot,
@@ -1101,6 +1104,8 @@ pub fn Context(comptime config: Config) type {
             input_queries: AskedInputQueries,
             /// Written only in a frame that shares widths.
             width_tracks: Tracks,
+            /// Written only in a frame in which an element follows a size.
+            size_followers: SizeFollowers,
             rounding: RoundingMemory,
             // Scratch for the emission pass. In `Context`, its kilobytes put
             // the fields every declaration reads a page away from the stack
@@ -1239,6 +1244,7 @@ pub fn Context(comptime config: Config) type {
             self.memory.results.reset();
             self.memory.input.reset();
             self.memory.rounding = .{};
+            self.memory.size_followers.count = 0;
             if (keeps_exit_ghosts) self.memory.exit_ghosts.reset();
             if (has_streams) {
                 self.memory.stream_input.event_count = 0;
@@ -1868,6 +1874,46 @@ pub fn Context(comptime config: Config) type {
                 tracks.clear();
             }
             tracks.join(self.open_stack[self.depth - 1], track.hash, width);
+        }
+
+        /// Pads the element just opened by `padding` more while the content of
+        /// `view` is longer along `axis` than `view` is: at its end for `.y`
+        /// and at its bottom for `.x`, where that axis's scrollbar lies. The
+        /// layout decides it in this frame.
+        ///
+        /// ```zig
+        /// ui.open(.{ .id = lines_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
+        /// ui.padWhenOverflowing(log_id, .y, widgets.scrollbarRoom(ui));
+        /// ```
+        pub fn padWhenOverflowing(self: *Self, view: Id, axis: style.Axis, padding: f32) void {
+            self.followSize(view, switch (axis) {
+                .x => .bottom_padding,
+                .y => .end_padding,
+            }, padding);
+        }
+
+        /// Makes the element just opened, whose width is `.fit` or grows, at
+        /// least as wide as `target` is in this frame, within its own `max`,
+        /// wherever outside it `target` is declared.
+        ///
+        /// ```zig
+        /// ui.open(.{ .id = list_id, .floating = .{ .attach_to = .{ .element = field_id }, .beside = .{ .gap = 4 } }, .layout = .{ .direction = .top_to_bottom } });
+        /// ui.keepAsWideAs(field_id);
+        /// ```
+        pub fn keepAsWideAs(self: *Self, target: Id) void {
+            self.followSize(target, .least_width, 0);
+        }
+
+        fn followSize(self: *Self, followed: Id, taken: SizeFollowers.Taken, padding: f32) void {
+            const frame = self.declaring();
+            if (self.dropped_depth > 0) return;
+            const followers = &self.memory.size_followers;
+            if (!frame.traits.follows_sizes) {
+                frame.traits.follows_sizes = true;
+                followers.startFrame();
+            }
+            const element = self.open_stack[self.depth - 1];
+            if (!followers.add(Self, frame, element, followed.hash, taken, padding)) self.recordOverflow(frame, .max_elements, followed.hash);
         }
 
         /// A leaf element: `open` and `close` in one call.

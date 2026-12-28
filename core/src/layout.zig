@@ -37,6 +37,11 @@ fn placeExpectingFractions(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
 }
 
 fn placeAgainInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
+    forgetSizes(Ui, ui, frame);
+    placeInSteps(Ui, ui, frame);
+}
+
+fn forgetSizes(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     frame.line_count = 0;
     frame.text_bytes_used -= ui.memory.rounding.cut_text_bytes;
     const needed = &frame.diagnostics.needed;
@@ -45,7 +50,6 @@ fn placeAgainInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     ui.memory.rounding.cut_text_bytes_needed = 0;
     @memset(frame.size[0..frame.element_count], .{ 0, 0 });
     @memset(frame.min_size[0..frame.element_count], .{ 0, 0 });
-    placeInSteps(Ui, ui, frame);
 }
 
 fn placeInSteps(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
@@ -88,6 +92,11 @@ inline fn placeWithoutRounding(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, com
 }
 
 inline fn sizeEverything(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
+    sizeOnce(Ui, ui, frame);
+    if (frame.traits.follows_sizes) @call(.never_inline, settleFollowedSizes, .{ Ui, ui, frame });
+}
+
+inline fn sizeOnce(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
     runPass(Ui, .fit_widths, fit, .{ Ui, frame, .x, {} });
     if (frame.traits.shares_widths) runPass(Ui, .fit_widths, fitTracks, .{ Ui, frame, &ui.memory.width_tracks });
     runPass(Ui, .distribute_widths, distribute, .{ Ui, frame, .x });
@@ -495,6 +504,106 @@ pub fn WidthTracks(comptime Index: type, comptime max_elements: u32) type {
             return @intCast(self.track_count - 1);
         }
     };
+}
+
+/// The elements that take a length from another's size in the frame being
+/// declared.
+pub fn SizeFollowers(comptime Index: type, comptime max_elements: u32) type {
+    return struct {
+        const Self = @This();
+
+        pub const Taken = enum(u8) { end_padding, bottom_padding, least_width };
+
+        pub const Follower = struct {
+            element: Index,
+            taken: Taken,
+            id_hash: u64,
+            followed_hash: u64,
+            /// The padding to take, or the least width declared.
+            declared: f32,
+            /// What the element's layout holds now.
+            length: f32,
+        };
+
+        /// Kept from one frame to the next: each starts from the length it
+        /// ended the last with, so only a frame that changes one is sized
+        /// again.
+        followers: [max_elements]Follower,
+        count: u32,
+        kept_count: u32,
+
+        pub fn startFrame(self: *Self) void {
+            self.kept_count = self.count;
+            self.count = 0;
+        }
+
+        /// Returns whether there was room.
+        pub fn add(self: *Self, comptime Ui: type, frame: *Ui.Frame, element: Index, followed_hash: u64, taken: Taken, padding: f32) bool {
+            if (self.count == max_elements) return false;
+            const follower = &self.followers[self.count];
+            const id_hash = frame.element_id[element];
+            const is_kept = self.count < self.kept_count and follower.id_hash == id_hash and follower.followed_hash == followed_hash and follower.taken == taken;
+            const steps: Steps = .of(frame, if (taken == .bottom_padding) .y else .x);
+            const declared = steps.round(if (taken == .least_width) frame.layoutOf(element).sizing.width.min else padding);
+            const expected = if (!is_kept or follower.length == 0) 0 else if (taken == .least_width) follower.length else declared;
+            follower.* = .{ .element = element, .taken = taken, .id_hash = id_hash, .followed_hash = followed_hash, .declared = declared, .length = 0 };
+            self.count += 1;
+            take(Ui, frame, follower, expected);
+            return true;
+        }
+
+        fn take(comptime Ui: type, frame: *Ui.Frame, follower: *Follower, length: f32) void {
+            const own = ownLayoutOf(Ui, frame, follower.element);
+            switch (follower.taken) {
+                .end_padding => own.padding.right += length - follower.length,
+                .bottom_padding => own.padding.bottom += length - follower.length,
+                .least_width => own.sizing.width.min = smaller(own.sizing.width.max, larger(follower.declared, length)),
+            }
+            follower.length = length;
+        }
+
+        fn wantedLength(comptime Ui: type, frame: *const Ui.Frame, follower: *const Follower) f32 {
+            const followed = frame.lookup(follower.followed_hash) orelse return 0;
+            return switch (follower.taken) {
+                .end_padding => if (overflows(Ui, frame, followed, .y)) follower.declared else 0,
+                .bottom_padding => if (overflows(Ui, frame, followed, .x)) follower.declared else 0,
+                .least_width => Steps.of(frame, .x).round(frame.size[followed][0]),
+            };
+        }
+    };
+}
+
+const least_overflow = 0.5;
+
+fn overflows(comptime Ui: type, frame: *const Ui.Frame, view: Ui.Index, comptime axis: Axis) bool {
+    if (frame.child_counts[view].all == 0) return false;
+    const a = @intFromEnum(axis);
+    return frame.content_size[view][a] - frame.size[view][a] >= least_overflow;
+}
+
+/// Room taken for one scrollbar can make the other axis overflow, and no more.
+const most_resizings = 4;
+
+fn settleFollowedSizes(comptime Ui: type, ui: *Ui, frame: *Ui.Frame) void {
+    for (0..most_resizings) |resizing| {
+        if (!takeFollowedSizes(Ui, frame, &ui.memory.size_followers, resizing == 0)) return;
+        forgetSizes(Ui, ui, frame);
+        sizeOnce(Ui, ui, frame);
+    }
+}
+
+/// Returns whether any length changed. Padding once taken in a frame is kept
+/// in it, since what it wrapped may fit without it.
+fn takeFollowedSizes(comptime Ui: type, frame: *Ui.Frame, sizes: *Ui.SizeFollowers, may_drop_padding: bool) bool {
+    var any_changed = false;
+    for (sizes.followers[0..sizes.count]) |*follower| {
+        const wanted = Ui.SizeFollowers.wantedLength(Ui, frame, follower);
+        if (@abs(wanted - follower.length) <= tolerance) continue;
+        if (wanted < follower.length and follower.taken != .least_width and !may_drop_padding) continue;
+        Ui.SizeFollowers.take(Ui, frame, follower, wanted);
+        any_changed = true;
+    }
+    return any_changed;
 }
 
 /// Fits the widths again for each level of tracks inside tracks, the innermost

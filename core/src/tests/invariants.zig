@@ -12,6 +12,7 @@ const Variation = struct {
     direction: zui.ReadingDirection = .left_to_right,
     overrides_mirroring: bool = true,
     has_fractions: bool = false,
+    follows_sizes: bool = false,
     scale: [2]f32 = .{ 1, 1 },
 };
 
@@ -118,6 +119,8 @@ const Generator = struct {
                     ui.open(self.container());
                     if (self.random.uintLessThan(u8, 6) == 0) ui.wrapChildren();
                     if (self.random.uintLessThan(u8, 4) == 0) ui.shareWidth(.indexed("track", self.random.uintLessThan(u8, 3)), self.random.enumValue(zui.TrackWidth));
+                    if (self.variation.follows_sizes and self.random.uintLessThan(u8, 8) == 0) ui.padWhenOverflowing(.indexed("scroll", self.random.uintLessThan(u32, self.next_scroll_id + 1)), self.random.enumValue(zui.Axis), self.length(self.random.uintLessThan(u8, 16)));
+                    if (self.variation.follows_sizes and self.random.uintLessThan(u8, 8) == 0) ui.keepAsWideAs(.indexed("scroll", self.random.uintLessThan(u32, self.next_scroll_id + 1)));
                     self.children(ui, depth + 1);
                     ui.close();
                 },
@@ -151,6 +154,21 @@ test "random trees satisfy the layout invariants" {
     for (0..2000) |seed| {
         buildRandomFrame(&harness.ui, seed, @intCast(seed % 200 + 1));
         harness.ui.release(harness.ui.endFrame());
+    }
+}
+
+test "random trees whose elements follow others' sizes satisfy the layout invariants" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    for ([_][2]f32{ .{ 1, 1 }, .{ 1.25, 1.25 } }) |scale| {
+        for (0..2000) |seed| {
+            for (0..2) |_| {
+                buildRandomFrameIn(&harness.ui, seed, @intCast(seed % 100 + 1), .{ .has_fractions = true, .follows_sizes = true, .scale = scale });
+                harness.ui.release(harness.ui.endFrame());
+            }
+        }
     }
 }
 

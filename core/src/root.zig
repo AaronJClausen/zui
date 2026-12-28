@@ -410,6 +410,7 @@ test {
     _ = @import("tests/beside.zig");
     _ = @import("tests/wrapping.zig");
     _ = @import("tests/tracks.zig");
+    _ = @import("tests/followed_sizes.zig");
     _ = @import("tests/scrolling.zig");
     _ = @import("tests/gestures.zig");
     _ = @import("tests/drag_drop.zig");
