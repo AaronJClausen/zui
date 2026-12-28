@@ -7757,9 +7757,11 @@ pub const SpacingTable = struct {
   (§11.1). The floor grows what the pointer hits, not what is drawn: a
   part the widgets size to the floor, a check box's row, a radio, a
   link, a chip's close, a toast's or a banner's action and close, is
-  drawn at `zui.design.pointer_floor`, 24, under a coarse pointer too.
-  The focus ring keeps at least its 2 units, drawn 2 units outside the
-  part's edge.
+  drawn at `zui.design.pointer_floor`, 24, under a coarse pointer too. A
+  scrollbar's strip lies over its content, so it takes the pointer
+  across 24 whatever the pointer, and the handle its thumb turns into
+  under a finger across 44 (§19.2). The focus ring keeps at least its 2
+  units, drawn 2 units outside the part's edge.
 
 - **At a distance** *(planned: `33-adaptive:09-steady-route`)*.
   `zui_design.resolveAt(design, preferences, distance, viewport, *tokens)`
@@ -8679,21 +8681,54 @@ color adjustment the tokens were resolved for.
 `card`, `scrollArea` and `groupBox` open a container: a card closes with
 `ui.close()`, and the others with `end` on the value they return, which
 declares what follows the content: the scroll area's scrollbars and edge
-fades, the group box's description. The scrollbar is thin at rest, wider
-while the pointer is over its track, and fades once scrolling stops,
-unless the environment's `scroll_bars` is `always` (§7.2), which keeps
-it shown whenever the content does not fit; it is a function of its own,
-`scrollbar`, for any scroll container that holds its content in one
-child, which may keep it shown whatever the setting
-(`.shown = .always`). Tabs and the navigation list keep only the
-selected tab or row in the Tab order, and the arrow keys move the
-selection and the focus with it. A navigation list's row
-(`zui_widgets.NavigationItem`) may end in a count and a shortcut, and
-its rows stand the skin's `navigation_list` gap apart, in `DesignSkin`
-the `xs` spacing tier, so the gap follows the density. Each container
-and navigation component declares its `zuiPreviews` in
-`zui_widgets.previews`, with a `declare` that shows it through any
-`Widgets`; so does each input.
+fades, the group box's description.
+
+The scrollbar lies over the content's edge and takes no space. A strip
+24 units wide takes the pointer there from the first frame, whether or
+not anything of the bar is drawn: a click pages toward it, a press held
+pages until the thumb is under the pointer, and the thumb is dragged
+from anywhere across it. With `.strip_click = .jumps` the thumb goes
+under the pointer at the press instead, and is dragged from there. A
+control beneath the strip is not pressed through it, until
+`11-polish:116-controls-under-scrollbar` settles what becomes of one
+(§22). No track is drawn, only the thumb: 4 units at rest, and 8 and
+darker while the pointer is over the strip. It fades 1.6 s after
+scrolling stops, but not while the pointer is over the strip or the
+container shows the keyboard focus, nor where the environment's
+`scroll_bars` is `always` (§7.2), which keeps it shown whenever the
+content does not fit.
+
+Under a finger the thumb only shows the place, and a swipe along the
+strip scrolls the content as it does anywhere. After two flicks one way,
+while more than a view remains, that thumb turns into a handle to drag,
+22 by 38 with a chevron up and down, hit across 44: one element whose
+size, corners, color and content move between the two, at once under
+reduced motion. It turns back shortly before the bar fades. `handle`
+sets the rule: another count (`.after_flicks`), content longer than so
+many strong flicks (`.beyond_flicks`), or `.never`. The bar follows the
+pointer in use, the mouse or a finger, and before any is used the
+environment's `pointing`.
+
+`position_label` says the place while the thumb is dragged, in the
+application's words or in percent, beside a mouse's thumb and above a
+finger's handle unless it names a `place`. `ticks` marks places in the
+content and fades with the bar; with `ticks_clickable` a click goes to
+one, and those too close to hit apart are drawn as one, whose clicks go
+to each in turn. All are off by default. A scroll area takes these in
+`.scrollbar`; the bar is a function of its own, `scrollbar`, for any
+scroll container that holds its content in one child, which may keep it
+shown whatever the setting (`.shown = .always`). `scrollbarRoom` is how
+wide it draws, for content that must not lie beneath it, as a code
+view's lines must not.
+
+Tabs and the navigation list keep only the selected tab or row in the
+Tab order, and the arrow keys move the selection and the focus with it.
+A navigation list's row (`zui_widgets.NavigationItem`) may end in a
+count and a shortcut, and its rows stand the skin's `navigation_list`
+gap apart, in `DesignSkin` the `xs` spacing tier, so the gap follows the
+density. Each container and navigation component declares its
+`zuiPreviews` in `zui_widgets.previews`, with a `declare` that shows it
+through any `Widgets`; so does each input.
 
 A `choice` is a segmented control for at most `most_segments` options (4
 by default, `choice_most_segments`) whose labels fit as segments in its

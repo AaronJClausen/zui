@@ -246,14 +246,24 @@ pub const Part = enum {
     divider_label,
     /// `scrollArea` while it is focused: `focus_ring` and `corner_radius`.
     scroll_area,
-    /// The track a scrollbar's thumb runs in, which takes the pointer:
-    /// `background` and `size[0]`, its width across the scrolling axis.
+    /// The strip along the edge that takes the pointer for a scrollbar,
+    /// drawn or not: `size[0]`, its width across the scrolling axis.
     scroll_track,
     /// The thumb: `background`, `corner_radius`, `size[0]` for its
     /// thickness, `size[1]` for its least length, `padding.top` for its
-    /// inset from the track's ends and side, and `motion`. The track's
+    /// inset from the strip's ends and side, and `motion`. The strip's
     /// hover asks it `.hovered`, a drag `.pressed`.
     scroll_thumb,
+    /// What a finger's thumb turns into to be dragged: `background`,
+    /// `corner_radius`, `size`, across and along the scrolling axis,
+    /// `hit_size`, `padding.top` for its inset from the side, `text` for its
+    /// two chevrons, `gap` between their middles, and `motion` of the turn. A
+    /// `size` of 0 has no handle. A drag asks it `.pressed`.
+    scroll_handle,
+    /// A tick on a scrollbar: `background`, `corner_radius` and `size`,
+    /// across and along the scrolling axis. The one the pointer reaches is
+    /// asked `.hovered`.
+    scroll_tick,
     /// The fade at an edge with more content beyond it: `background`, the
     /// surface it fades into, and `size[1]`, how deep it is.
     scroll_edge_fade,
@@ -393,7 +403,7 @@ pub const Part = enum {
     toggle_thumb,
     /// Read as `toggle_thumb`.
     toggle_thumb_on,
-    /// `tooltip`'s bubble: `background`, `backdrop_blur_radius`,
+    /// `tooltip`'s bubble and a scrollbar's label: `background`, `backdrop_blur_radius`,
     /// `corner_radius`, `shadow`, `padding`, `text`, `size[0]` for its greatest
     /// width, `gap` from its anchor, `layer`, `motion` as it enters and `exit`
     /// as it leaves.
@@ -1182,12 +1192,10 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
                 .divider => sized(skin.styled(.divider, state), .{ tokens.outline_width, 0 }),
                 .divider_label => skin.styled(.divider_label, state),
                 .scroll_area => skin.styled(.scroll_area, state),
-                .scroll_track => track: {
-                    var track = sized(skin.styled(.scroll_track, state), .{ tokens.target_floors.get(.pointer), 0 });
-                    if (track.background) |color| track.background = faded(color, scroll_track_hovered_share);
-                    break :track track;
-                },
+                .scroll_track => sized(skin.styled(.scroll_track, state), .{ scroll_strip_width, 0 }),
                 .scroll_thumb => skin.scrollThumb(state),
+                .scroll_handle => skin.scrollHandle(state),
+                .scroll_tick => sized(skin.styled(.scroll_tick, state), .{ if (state == .hovered) scroll_tick_width + 2 else scroll_tick_width, scroll_tick_thickness }),
                 .scroll_edge_fade => sized(skin.styled(.scroll_edge_fade, state), .{ 0, scroll_edge_fade_depth }),
                 .scroll_edge_fade_raised => sized(skin.styled(.scroll_edge_fade_raised, state), .{ 0, scroll_edge_fade_depth }),
                 .group_box_title => skin.styled(.group_box_title, state),
@@ -1753,13 +1761,10 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
         }
 
         fn scrollThumb(skin: *const Skin, state: zui.WidgetState) Style(Ui) {
-            const tokens = skin.tokens;
-            const resting_thickness = (skin.heightBeforeGrowth(.medium) - 4) / 4;
-            const widened = state == .hovered or state == .pressed;
-            const least_length = @max(scroll_thumb_least_length, tokens.target_floors.get(.pointer));
-            var thumb = sized(skin.styled(.scroll_thumb, state), .{ if (widened) resting_thickness + scroll_thumb_widening else resting_thickness, least_length });
+            const in_use = state == .hovered or state == .pressed;
+            var thumb = sized(skin.styled(.scroll_thumb, state), .{ if (in_use) scroll_thumb_thickness_in_use else scroll_thumb_resting_thickness, scroll_thumb_least_length });
             thumb.padding = .all(scroll_thumb_inset);
-            thumb.motion = .{ .tween = tokens.motion.state };
+            thumb.motion = .{ .tween = skin.tokens.motion.state };
             const share: f32 = switch (state) {
                 .hovered => scroll_thumb_hovered_share,
                 .pressed => scroll_thumb_dragged_share,
@@ -1767,6 +1772,20 @@ pub fn DesignSkinWith(comptime Ui: type, comptime ExtraRoles: type) type {
             };
             if (thumb.background) |color| thumb.background = faded(color, share);
             return thumb;
+        }
+
+        /// Opaque, since it lies over text, in the gray the thumb's ink makes
+        /// on the surface.
+        fn scrollHandle(skin: *const Skin, state: zui.WidgetState) Style(Ui) {
+            const colors = skin.tokens.colors.getPtrConst(.idle);
+            var handle = sized(skin.styled(.scroll_handle, state), .{ scroll_handle_thickness, scroll_handle_length });
+            handle.background = colors.get(.surface).mix(colors.get(.on_surface), if (state == .pressed) scroll_handle_dragged_share else scroll_handle_resting_share);
+            handle.corner_radius = .all(scroll_handle_thickness / 2);
+            handle.padding = .all(scroll_handle_inset);
+            handle.text.size = scroll_handle_chevron_size;
+            handle.gap = scroll_handle_chevron_gap;
+            handle.motion = .{ .tween = skin.tokens.motion.disclosure };
+            return handle;
         }
 
         /// Without what the text scale or a coarse pointer added.
@@ -1912,13 +1931,23 @@ const toast_enter_slide = 24;
 const enter_scale = 0.96;
 const viewport_margin = 8;
 const card_pressed_scale = 0.985;
-const scroll_thumb_widening = 4;
+const scroll_strip_width = 24;
+const scroll_thumb_resting_thickness = 4;
+const scroll_thumb_thickness_in_use = 8;
 const scroll_thumb_least_length = 32;
 const scroll_thumb_inset = 2;
-const scroll_thumb_resting_share = 0.28;
-const scroll_thumb_hovered_share = 0.44;
-const scroll_thumb_dragged_share = 0.56;
-const scroll_track_hovered_share = 0.06;
+const scroll_thumb_resting_share = 0.36;
+const scroll_thumb_hovered_share = 0.5;
+const scroll_thumb_dragged_share = 0.62;
+const scroll_handle_thickness = 22;
+const scroll_handle_length = 38;
+const scroll_handle_inset = 6;
+const scroll_handle_chevron_size = 14;
+const scroll_handle_chevron_gap = 14;
+const scroll_handle_resting_share = 0.5;
+const scroll_handle_dragged_share = 0.74;
+const scroll_tick_width = 8;
+const scroll_tick_thickness = 3;
 const scroll_edge_fade_depth = 16;
 const tab_indicator_thickness = 2;
 const badge_least_height = 18;
@@ -2010,7 +2039,27 @@ pub const keyboard_scroll_step = 40;
 /// The share of a view that Page Up and Page Down scroll, so a line of the
 /// last page stays in sight on the next.
 pub const page_share = 0.9;
-const scrollbar_idle_seconds = 0.8;
+const scrollbar_idle_seconds = 1.6;
+const scrollbar_shown_after_pointer_seconds = 0.5;
+const scroll_handle_turns_back_before_fade_seconds = 0.35;
+/// Pages follow each other this many times slower than repeated keys.
+const scroll_page_repeat_stretch = 3;
+const scroll_drag_slop = 4;
+const chevrons_appear_at_turn = 0.4;
+const scroll_label_gap = 6;
+const scroll_label_margin = 4;
+const scroll_to_tick_seconds = 0.25;
+/// A strong flick: a finger crosses this share of the view, up to a length,
+/// in this time.
+const strong_flick_view_share = 0.6;
+const strong_flick_greatest_stroke = 300;
+const strong_flick_seconds = 0.1;
+/// The lift is one of the few motions a flick's speed is measured over, and
+/// stands still.
+const flick_speed_kept_at_lift = 2.0 / 3.0;
+/// Whether a finger's tap at the edge pages while no bar is drawn there,
+/// rather than reaching what lies beneath.
+const finger_taps_page_while_bar_is_hidden = true;
 /// Rows a dropdown's window shows above and below the field, where the
 /// screen has room for them.
 const window_greatest_reach = 2;
@@ -2355,6 +2404,8 @@ const Designed = struct {
         scroll_area,
         scroll_track,
         scroll_thumb,
+        scroll_handle,
+        scroll_tick,
         scroll_edge_fade,
         scroll_edge_fade_raised,
         group_box_title,
@@ -2653,8 +2704,10 @@ const Designed = struct {
         .divider = .{ .surface = .outline_muted, .padding = .{ .x = .l } },
         .divider_label = .{ .text = .on_surface_muted, .type = .caption, .on = .page, .gap = .m },
         .scroll_area = .{ .shape = .control, .target = .pointer },
-        .scroll_track = .{ .states = .{ .hovered = .{ .surface = .on_surface }, .pressed = .{ .surface = .on_surface } } },
+        .scroll_track = .{},
         .scroll_thumb = .{ .surface = .on_surface, .shape = .indicator },
+        .scroll_handle = .{ .surface = .on_surface, .icon = .surface, .on = .scroll_handle, .target = .touch },
+        .scroll_tick = .{ .surface = .accent, .shape = .indicator },
         .scroll_edge_fade = .{ .surface = .surface },
         .scroll_edge_fade_raised = .{ .surface = .surface_raised },
         .group_box_title = .{ .text = .on_surface_muted, .type = .label_strong, .on = .page, .padding = .{ .x = .l }, .gap = .s },
@@ -5063,6 +5116,10 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// The `z` of its scrollbars and fades; at 0 they paint over its
             /// content in place.
             layer: i16 = 0,
+            /// Its scrollbars', drawn in the area's own `layer`. The ticks and
+            /// the label's text are the vertical one's where it scrolls both
+            /// ways.
+            scrollbar: ScrollbarOptions = .{},
         };
 
         /// What `scrollArea` opened, which `end` closes.
@@ -5074,17 +5131,29 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             pub fn end(area: ScrollArea, ui: *Ui) void {
                 ui.close();
                 const axes = scrolledAxes(area.options.axis);
+                const overflow = overflowOf(ui, area.id);
+                const bars_cross = axes[0] and axes[1] and overflow[0] >= 0.5 and overflow[1] >= 0.5;
+                const room_at_end = if (bars_cross) area.widgets.scrollbarRoom(ui) else 0;
+                for ([_]zui.Axis{ .x, .y }) |axis| {
+                    if (axes[@intFromEnum(axis)]) area.widgets.edgeFades(ui, area.id, axis, area.options);
+                }
                 for ([_]zui.Axis{ .x, .y }) |axis| {
                     if (!axes[@intFromEnum(axis)]) continue;
-                    area.widgets.scrollbar(ui, area.id, contentId(area.id), axis, .{ .layer = area.options.layer });
-                    area.widgets.edgeFades(ui, area.id, axis, area.options);
+                    var options = area.options.scrollbar;
+                    options.layer = area.options.layer;
+                    if (axis == .x and axes[1]) {
+                        options.ticks = &.{};
+                        if (options.position_label) |*position_label| position_label.text = "";
+                    }
+                    area.widgets.scrollbarBefore(ui, area.id, contentId(area.id), axis, options, room_at_end);
                 }
                 ui.close();
             }
         };
 
-        /// Opens a view that scrolls its content; declare the content, then
-        /// call `end` on what it returns:
+        /// Opens a view that scrolls its content, over whose edge its bar lies,
+        /// taking no space; declare the content, then call `end` on what it
+        /// returns:
         ///
         /// ```zig
         /// const history = widgets.scrollArea(ui, .of("history"), .{ .height = .fixed(240), .child_gap = 4 });
@@ -5099,10 +5168,6 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             if (ui.focused(id)) if (view) |rect| scrollByKeys(ui, id, axes, .{ rect.width, rect.height }, overflow);
 
             const look = self.style(ui, .scroll_area, ui.widgetState(id));
-            const gutter = self.style(ui, .scroll_track, .idle).size[0];
-            var padding = options.padding;
-            if (axes[1] and overflow[1] > 0) padding.right += gutter;
-            if (axes[0] and overflow[0] > 0) padding.bottom += gutter;
             ui.open(.{
                 .id = id,
                 .interactive = true,
@@ -5117,7 +5182,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .layout = .{
                     .direction = options.direction,
                     .sizing = .{ .width = if (axes[0]) .fit else .grow, .height = if (axes[1]) .fit else .grow },
-                    .padding = padding,
+                    .padding = options.padding,
                     .child_gap = options.child_gap,
                 },
             });
@@ -5159,17 +5224,120 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         }
 
         const ScrollbarMotion = struct {
+            fades_at: zui.Instant,
+            turns_back_at: zui.Instant,
+            lifted_at: zui.Instant,
+            repeats_at: zui.Instant,
             last_offset: f32,
-            scrolled_at: zui.Instant,
-            thumb_grab_offset: f32,
+            /// How far the thumb has turned into the handle, 0 to 1.
+            turned: f32,
+            pressed_at: f32,
+            thumb_start_when_pressed: f32,
+            flicks: u8,
             seen: bool,
-            dragging: bool,
+            finger_moved: bool,
+            lifted: bool,
+            flicks_forward: bool,
+            is_handle: bool,
+            held: bool,
+            drags: bool,
+            was_dragged: bool,
+            has_repeated: bool,
+
+            fn countFlicks(motion: *ScrollbarMotion, finger_is_down: bool, moved: f32, now: zui.Instant) void {
+                if (finger_is_down) {
+                    motion.lifted = false;
+                    if (moved != 0) motion.finger_moved = true;
+                    return;
+                }
+                if (motion.finger_moved) {
+                    motion.finger_moved = false;
+                    motion.lifted = true;
+                    motion.lifted_at = now;
+                }
+                if (!motion.lifted) return;
+                if (now.secondsSince(motion.lifted_at) > 0.1) {
+                    motion.lifted = false;
+                } else if (@abs(moved) > 1) {
+                    motion.lifted = false;
+                    const forward = moved > 0;
+                    if (forward != motion.flicks_forward) motion.flicks = 0;
+                    motion.flicks_forward = forward;
+                    motion.flicks +|= 1;
+                }
+            }
         };
 
+        /// Going to a tick, and which one was last gone to.
+        const ScrollbarTravel = struct {
+            began: zui.Instant,
+            from: f32,
+            to: f32,
+            /// One past its index; 0 for none.
+            last_tick: u32,
+            active: bool,
+
+            fn at(travel: ScrollbarTravel, now: zui.Instant) f32 {
+                const left = 1 - std.math.clamp(now.secondsSince(travel.began) / scroll_to_tick_seconds, 0, 1);
+                return travel.to + (travel.from - travel.to) * left * left * left;
+            }
+        };
+
+        /// What a click on the strip beside the thumb does.
+        pub const ScrollStripClick = enum {
+            /// A page toward the click, and again while it is held until the
+            /// thumb is under the pointer.
+            pages,
+            /// The thumb goes under the pointer, which then drags it.
+            jumps,
+        };
+
+        /// When a finger's thumb, which only shows the place, turns into a
+        /// handle to drag.
+        pub const ScrollHandle = union(enum) {
+            /// After this many flicks one way, while more than a view remains.
+            after_flicks: u8,
+            /// While the content is longer than this many strong flicks.
+            beyond_flicks: f32,
+            never,
+        };
+
+        /// A place marked on a scrollbar.
+        pub const ScrollTick = struct {
+            /// Its place in the content, 0 at the start and 1 at the end.
+            at: f32,
+            /// Shown while the pointer is over it, where ticks take clicks.
+            name: []const u8 = "",
+        };
+
+        /// What a scrollbar says beside its thumb while it is dragged.
+        pub const ScrollPositionLabel = struct {
+            /// Such as "June 2026"; how far it is, in percent, when empty.
+            text: []const u8 = "",
+            /// `above` for a finger and `beside` for a mouse when null.
+            place: ?ScrollLabelPlace = null,
+        };
+
+        pub const ScrollLabelPlace = enum { beside, above, below };
+
+        /// ```zig
+        /// const photos = widgets.scrollArea(ui, .of("photos"), .{ .scrollbar = .{
+        ///     .position_label = .{ .text = app.monthInView() },
+        ///     .ticks = &.{ .{ .at = 0.25, .name = "2025" }, .{ .at = 0.7, .name = "2026" } },
+        ///     .ticks_clickable = true,
+        /// } });
+        /// ```
         pub const ScrollbarOptions = struct {
             /// Its `z`; at 0 it paints over the content in place.
             layer: i16 = 0,
             shown: ScrollbarShown = .by_setting,
+            strip_click: ScrollStripClick = .pages,
+            handle: ScrollHandle = .{ .after_flicks = 2 },
+            position_label: ?ScrollPositionLabel = null,
+            /// In order of their place. Those too close to hit apart are drawn
+            /// as one, whose clicks go to each in turn.
+            ticks: []const ScrollTick = &.{},
+            ticks_clickable: bool = false,
         };
 
         pub const ScrollbarShown = enum {
@@ -5180,8 +5348,20 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             always,
         };
 
+        /// How wide a scrollbar draws with its margins, for content that must
+        /// not lie beneath it:
+        ///
+        /// ```zig
+        /// ui.open(.{ .id = lines_id, .layout = .{ .padding = .{ .right = widgets.scrollbarRoom(ui) } } });
+        /// ```
+        pub fn scrollbarRoom(self: Self, ui: *Ui) f32 {
+            const thumb = self.style(ui, .scroll_thumb, .hovered);
+            return thumb.size[0] + 2 * thumb.padding.top;
+        }
+
         /// The scrollbar along `axis` of `scroll_id`, whose one child
-        /// `content_id` holds what it scrolls. Declare it inside the container,
+        /// `content_id` holds what it scrolls. Its strip takes the pointer over
+        /// the content's edge, drawn or not. Declare it inside the container,
         /// after the content:
         ///
         /// ```zig
@@ -5193,7 +5373,11 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
         /// ui.close();
         /// ```
         pub fn scrollbar(self: Self, ui: *Ui, scroll_id: zui.Id, content_id: zui.Id, axis: zui.Axis, options: ScrollbarOptions) void {
-            const layer = options.layer;
+            self.scrollbarBefore(ui, scroll_id, content_id, axis, options, 0);
+        }
+
+        /// Ends `room_at_end` before the view does, where another bar crosses it.
+        fn scrollbarBefore(self: Self, ui: *Ui, scroll_id: zui.Id, content_id: zui.Id, axis: zui.Axis, options: ScrollbarOptions, room_at_end: f32) void {
             const along = @intFromEnum(axis);
             const vertical = axis == .y;
             const view = ui.rectOf(scroll_id) orelse return;
@@ -5201,91 +5385,412 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const view_length = if (vertical) view.height else view.width;
             const content_length = if (vertical) content.height else content.width;
             const overflow = content_length - view_length;
-            if (overflow < 0.5 or view_length <= 0) return;
-
-            const track_id = if (vertical) scroll_id.child("vertical_track") else scroll_id.child("horizontal_track");
-            const thumb_id = track_id.child("thumb");
-            const motion = ui.state(track_id, ScrollbarMotion);
-            const dragging = ui.pressed(thumb_id);
-            const over_track = ui.hovered(track_id);
-            const thumb = self.style(ui, .scroll_thumb, if (dragging) .pressed else if (over_track) .hovered else .idle);
-            const track = self.style(ui, .scroll_track, if (dragging or over_track) .hovered else .idle);
-            const inset = wholeSteps(ui, thumb.padding.top, axis);
-            const track_length = @max(view_length - 2 * inset, 0);
-            const thumb_length = std.math.clamp(track_length * view_length / content_length, @min(thumb.size[1], track_length), track_length);
-            const travel = track_length - thumb_length;
-            const view_start = if (vertical) view.y else view.x;
-
-            var offset = ui.scrollOffset(scroll_id);
-            const thumb_start_before = inset + travel * offset[along] / overflow;
-            if (dragging) {
-                if (ui.primaryPointer()) |pointer| {
-                    const pointer_along = pointer.position[along] - view_start;
-                    if (!motion.dragging) motion.thumb_grab_offset = pointer_along - thumb_start_before;
-                    motion.dragging = true;
-                    if (travel > 0) offset[along] = std.math.clamp((pointer_along - motion.thumb_grab_offset - inset) / travel * overflow, 0, overflow);
-                    ui.setScrollOffset(scroll_id, offset);
-                }
-            } else {
-                motion.dragging = false;
-                if (ui.clicked(track_id)) if (ui.pointerLocal(track_id)) |local| {
-                    const page = view_length * page_share;
-                    offset[along] = std.math.clamp(if (local[along] < thumb_start_before) offset[along] - page else offset[along] + page, 0, overflow);
-                    ui.setScrollOffset(scroll_id, offset);
-                };
-            }
+            const strip_length = view_length - room_at_end;
+            if (overflow < 0.5 or strip_length <= 0) return;
 
             const now = ui.now();
-            if (!motion.seen or offset[along] != motion.last_offset) {
-                motion.seen = true;
-                motion.last_offset = offset[along];
-                motion.scrolled_at = now;
+            const strip_id = if (vertical) scroll_id.child("vertical_track") else scroll_id.child("horizontal_track");
+            const thumb_id = strip_id.child("thumb");
+            const motion = ui.state(strip_id, ScrollbarMotion);
+            const pointer = ui.primaryPointer();
+            const by_finger = usesFinger(ui);
+            const strip = self.style(ui, .scroll_track, .idle);
+            const over_strip = !by_finger and (ui.hovered(strip_id) or ui.hovered(thumb_id));
+            const resting = self.style(ui, .scroll_thumb, .idle);
+            const inset = wholeSteps(ui, resting.padding.top, axis);
+            const room = @max(strip_length - 2 * inset, 0);
+            const bar_length = std.math.clamp(room * view_length / content_length, @min(resting.size[1], room), room);
+            const handle: SkinStyle = if (by_finger or motion.turned > 0) self.style(ui, .scroll_handle, if (motion.drags) .pressed else .idle) else .{};
+            const handle_fits = handle.size[1] > 0 and handle.hit_size[1] < strip_length;
+            const drawn_length_before = between(bar_length, handle.size[1], motion.turned);
+            const travel_before = room - drawn_length_before;
+
+            var offset = ui.scrollOffset(scroll_id);
+            const moved = if (motion.seen) offset[along] - motion.last_offset else 0;
+            const thumb_start_before = inset + travel_before * offset[along] / overflow;
+            const pointer_along: ?f32 = if (pointer) |found| found.position[along] - (if (vertical) view.y else view.x) else null;
+
+            const ticks_take_clicks = options.ticks_clickable and options.ticks.len != 0;
+            const going: ?*ScrollbarTravel = if (ticks_take_clicks) ui.state(strip_id.child("travel"), ScrollbarTravel) else null;
+            var pressed_tick = false;
+            var chosen_group: ?ScrollTickGroups.Group = null;
+            if (going) |travel| {
+                if (travel.active) {
+                    if (@abs(moved) > 1) travel.active = false else {
+                        offset[along] = travel.at(now);
+                        travel.active = now.isBefore(travel.began.addSeconds(scroll_to_tick_seconds));
+                        ui.requestFrame();
+                    }
+                }
+                var groups: ScrollTickGroups = .of(options.ticks, strip_length, by_finger);
+                while (groups.next()) |group| {
+                    const tick_id = strip_id.indexedChild("tick", group.first);
+                    if (ui.pressed(tick_id)) pressed_tick = true;
+                    if (ui.clicked(tick_id)) chosen_group = group;
+                }
             }
+
+            const thumb_is_dragged_by_pointer = !by_finger or motion.is_handle;
+            const pressed_thumb = ui.pressed(thumb_id) and thumb_is_dragged_by_pointer;
+            const pressed_strip = !by_finger and (ui.pressed(strip_id) or pressed_tick);
+            // A press moves to what the scrolled thumb lies on, so the button is
+            // what tells that it lasts.
+            const still_held = motion.held and pointer != null and pointer.?.buttons.contains(.primary);
+            if (pointer_along != null and (pressed_thumb or pressed_strip or still_held)) {
+                const place = pointer_along.?;
+                if (!motion.held) {
+                    motion.held = true;
+                    motion.drags = pressed_thumb;
+                    motion.was_dragged = false;
+                    motion.has_repeated = false;
+                    motion.pressed_at = place;
+                    motion.thumb_start_when_pressed = thumb_start_before;
+                    motion.repeats_at = now.addSeconds(ui.environment().key_repeat_delay_seconds);
+                    if (ui.pressed(strip_id) and options.strip_click == .jumps) {
+                        motion.drags = true;
+                        motion.was_dragged = true;
+                        motion.thumb_start_when_pressed = place - drawn_length_before / 2;
+                    }
+                }
+                if (@abs(place - motion.pressed_at) > scroll_drag_slop and !motion.was_dragged) {
+                    motion.drags = true;
+                    motion.was_dragged = true;
+                    motion.thumb_start_when_pressed = thumb_start_before;
+                }
+                if (motion.was_dragged) {
+                    if (travel_before > 0) offset[along] = std.math.clamp((motion.thumb_start_when_pressed + place - motion.pressed_at - inset) / travel_before * overflow, 0, overflow);
+                } else if (!motion.drags and !pressed_tick and ui.environment().key_repeat_interval_seconds > 0) {
+                    if (!now.isBefore(motion.repeats_at)) {
+                        offset[along] = pagedToward(place, thumb_start_before, drawn_length_before, offset[along], view_length, overflow);
+                        motion.repeats_at = now.addSeconds(ui.environment().key_repeat_interval_seconds * scroll_page_repeat_stretch);
+                        motion.has_repeated = true;
+                    }
+                    ui.requestFrameAt(motion.repeats_at);
+                }
+                if (going) |travel| travel.active = false;
+            } else {
+                const ended_as_click = !motion.was_dragged and !motion.has_repeated;
+                motion.held = false;
+                motion.drags = false;
+                motion.was_dragged = false;
+                motion.has_repeated = false;
+                if (ended_as_click) if (pointer_along) |place| {
+                    if (going != null and !by_finger and (ui.clicked(strip_id) or ui.clicked(thumb_id))) chosen_group = tickGroupAt(options.ticks, strip_length, place);
+                    if (chosen_group == null and ui.clicked(strip_id)) offset[along] = switch (options.strip_click) {
+                        .pages => pagedToward(place, thumb_start_before, drawn_length_before, offset[along], view_length, overflow),
+                        .jumps => if (travel_before > 0) std.math.clamp((place - drawn_length_before / 2 - inset) / travel_before * overflow, 0, overflow) else offset[along],
+                    };
+                };
+                if (going) |travel| if (chosen_group) |group| {
+                    const tick = group.after(travel.last_tick);
+                    const beyond_a_quarter_view = options.ticks[tick].at * content_length - view_length / 4;
+                    travel.* = .{ .active = true, .from = offset[along], .to = std.math.clamp(beyond_a_quarter_view, 0, overflow), .began = now, .last_tick = tick + 1 };
+                    if (ui.environment().dropsMotion(.standard)) {
+                        travel.active = false;
+                        offset[along] = travel.to;
+                    } else ui.requestFrame();
+                };
+            }
+            if (offset[along] != ui.scrollOffset(scroll_id)[along]) ui.setScrollOffset(scroll_id, offset);
+
+            const in_hand = over_strip or motion.held;
+            const travelling = if (going) |travel| travel.active else false;
+            if (offset[along] != motion.last_offset or motion.held or travelling or !motion.seen) {
+                motion.fades_at = now.addSeconds(scrollbar_idle_seconds);
+                motion.turns_back_at = now.addSeconds(scrollbar_idle_seconds - scroll_handle_turns_back_before_fade_seconds);
+            }
+            if (in_hand) {
+                const shown_until = now.addSeconds(scrollbar_shown_after_pointer_seconds);
+                if (motion.fades_at.isBefore(shown_until)) motion.fades_at = shown_until;
+            }
+            motion.last_offset = offset[along];
+            motion.seen = true;
+
+            if (by_finger and handle_fits and !motion.held and !travelling) {
+                const finger_is_down = if (pointer) |found| found.buttons.contains(.primary) else false;
+                motion.countFlicks(finger_is_down, moved, now);
+            }
+            if (by_finger and handle_fits and (motion.held or now.isBefore(motion.turns_back_at))) {
+                const remaining = if (motion.flicks_forward) overflow - offset[along] else offset[along];
+                switch (options.handle) {
+                    .after_flicks => |least| if (motion.flicks >= least and remaining > view_length) {
+                        motion.is_handle = true;
+                    },
+                    .beyond_flicks => |least| motion.is_handle = overflow > strongFlickDistance(view_length) * least,
+                    .never => motion.is_handle = false,
+                }
+                if (motion.is_handle) ui.requestFrameAt(motion.turns_back_at);
+            } else {
+                motion.flicks = 0;
+                motion.is_handle = false;
+            }
+
             const stays = options.shown == .always or ui.environment().scroll_bars == .always;
             const shown = stays or shown: {
-                const fades_at = motion.scrolled_at.addSeconds(scrollbar_idle_seconds);
-                const recently_scrolled = now.isBefore(fades_at);
-                if (recently_scrolled) ui.requestFrameAt(fades_at);
-                break :shown recently_scrolled or over_track or dragging or ui.focused(scroll_id);
+                const recently_used = now.isBefore(motion.fades_at);
+                if (recently_used and !in_hand) ui.requestFrameAt(motion.fades_at);
+                break :shown recently_used or in_hand or focusShown(ui, scroll_id);
             };
+            if (going) |travel| {
+                if (!shown) travel.last_tick = 0;
+            }
+            const thumb = self.style(ui, .scroll_thumb, if (motion.drags) .pressed else if (in_hand) .hovered else .idle);
             const opacity = animate(ui, thumb_id.child("opacity"), f32, if (shown) 1 else 0, thumb.motion);
-            const thickness = animate(ui, thumb_id.child("thickness"), f32, thumb.size[0], thumb.motion);
-            const thumb_start = inset + travel * offset[along] / overflow;
+            const bar_thickness = animate(ui, thumb_id.child("thickness"), f32, thumb.size[0], thumb.motion);
+            if (by_finger or motion.turned > 0) motion.turned = animate(ui, thumb_id.child("turned"), f32, if (motion.is_handle) 1 else 0, handle.motion);
+            const turned = motion.turned;
 
-            const corner: zui.AnchorPoint = if (vertical) .top_right else .bottom_left;
+            const drawn_length = between(bar_length, handle.size[1], turned);
+            const drawn_start = inset + (room - drawn_length) * offset[along] / overflow;
+            const thickness = if (turned == 0) bar_thickness else wholeSteps(ui, between(bar_thickness, handle.size[0], turned), if (vertical) .x else .y);
+            const from_edge = between(thumb.padding.top, handle.padding.top, turned);
+            const takes_pointer = !by_finger or shown or finger_taps_page_while_bar_is_hidden;
+            const pan_along: zui.Gestures = .{ .pan = if (vertical) .vertical else .horizontal };
+            const pointed_group: ?ScrollTickGroups.Group = if (going != null and in_hand and !motion.drags) tickGroupAt(options.ticks, strip_length, pointer_along orelse -1) else null;
+
             ui.open(.{
-                .id = track_id,
-                .interactive = true,
-                .floating = .{ .attach_to = .parent, .anchor = corner, .attach_point = corner, .z = layer, .clip = .target },
-                .decoration = .{ .background = if (track.background) |color| faded(color, opacity) else null },
-                .layout = .{
-                    .direction = if (vertical) .top_to_bottom else .left_to_right,
-                    .sizing = if (vertical)
-                        .{ .width = .fixed(track.size[0]), .height = .fixed(view_length) }
-                    else
-                        .{ .width = .fixed(view_length), .height = .fixed(track.size[0]) },
-                    .padding = if (vertical) .{ .top = thumb_start } else .{ .left = thumb_start },
-                },
+                .id = strip_id,
+                .interactive = takes_pointer,
+                .cursor = if (pointed_group != null) .pointer else null,
+                .gestures = if (by_finger) .{} else pan_along,
+                .floating = onScrollEdge(vertical, 0, 0, options.layer, takes_pointer),
+                .layout = .{ .sizing = scrollSizing(vertical, strip_length, strip.size[0]) },
             });
+            if (options.ticks.len != 0) self.scrollTicks(ui, strip_id, options, vertical, strip_length, by_finger, shown, opacity, pointed_group);
+            ui.close();
+
+            const hit_length = if (motion.is_handle) @max(drawn_length, handle.hit_size[1]) else drawn_length;
+            const hit_start = std.math.clamp(drawn_start - (hit_length - drawn_length) / 2, 0, @max(strip_length - hit_length, 0));
+            const before_drawn = drawn_start - hit_start;
             ui.open(.{
                 .id = thumb_id,
-                .interactive = true,
-                .gestures = .{ .pan = if (vertical) .vertical else .horizontal },
+                .interactive = takes_pointer,
+                .cursor = if (pointed_group != null) .pointer else null,
+                .gestures = if (by_finger and !motion.is_handle) .{} else pan_along,
+                .floating = onScrollEdge(vertical, hit_start, 0, options.layer, takes_pointer),
                 .layout = .{
-                    .sizing = if (vertical) .{ .width = .grow, .height = .fixed(thumb_length) } else .{ .width = .fixed(thumb_length), .height = .grow },
-                    .padding = if (vertical) .{ .right = thumb.padding.top } else .{ .bottom = thumb.padding.top },
+                    .sizing = scrollSizing(vertical, hit_length, if (motion.is_handle) @max(strip.size[0], handle.hit_size[0]) else strip.size[0]),
+                    .padding = if (vertical) .{ .top = before_drawn, .right = from_edge } else .{ .left = before_drawn, .bottom = from_edge },
                     .child_alignment = if (vertical) .{ .x = .end } else .{ .y = .end },
                 },
             });
-            ui.box(.{
+            const fill: ?Ui.Color = if (turned == 0) thumb.background else if (thumb.background) |bar_color| bar_color.mix(handle.background orelse bar_color, turned) else handle.background;
+            ui.open(.{
                 .decoration = .{
-                    .background = if (thumb.background) |color| faded(color, opacity) else null,
-                    .corner_radius = thumb.corner_radius,
+                    .background = if (fill) |color| faded(color, opacity) else null,
+                    .corner_radius = if (turned == 0) thumb.corner_radius else radiusBetween(thumb.corner_radius, handle.corner_radius, turned),
                     .corner_shape = thumb.corner_shape,
                 },
-                .layout = .{ .sizing = if (vertical) .{ .width = .fixed(thickness), .height = .grow } else .{ .width = .grow, .height = .fixed(thickness) } },
+                .layout = .{ .sizing = scrollSizing(vertical, drawn_length, thickness) },
             });
+            const chevrons_shown = (turned - chevrons_appear_at_turn) / (1 - chevrons_appear_at_turn);
+            if (chevrons_shown > 0) self.scrollChevrons(ui, vertical, handle, chevrons_shown, opacity);
             ui.close();
+            ui.close();
+
+            const beside: ScrollLabelTarget = .{ .start = drawn_start, .length = drawn_length, .from_edge = @max(from_edge + thickness, self.scrollbarRoom(ui)) + scroll_label_gap };
+            const view_size: [2]f32 = .{ view.width, view.height };
+            if (pointed_group) |group| {
+                const tick = group.after(going.?.last_tick);
+                const name = options.ticks[tick].name;
+                if (name.len == 0) return;
+                var storage: [96]u8 = undefined;
+                const says = if (group.count == 1) name else std.fmt.bufPrint(&storage, "{s} ({d}/{d})", .{ name, tick - group.first + 1, group.count }) catch name;
+                self.scrollLabel(ui, strip_id.child("label"), vertical, .{ .start = (group.start + group.end) / 2, .length = 0, .from_edge = beside.from_edge }, .beside, says, opacity, view_size, options.layer);
+            } else if (options.position_label) |position_label| {
+                const label_opacity = opacity * animate(ui, strip_id.child("label_opacity"), f32, if (motion.drags) 1 else 0, thumb.motion);
+                if (label_opacity == 0) return;
+                var storage: [8]u8 = undefined;
+                const says = if (position_label.text.len != 0) position_label.text else std.fmt.bufPrint(&storage, "{d:.0}%", .{std.math.clamp(offset[along] / overflow, 0, 1) * 100}) catch unreachable;
+                self.scrollLabel(ui, strip_id.child("label"), vertical, beside, position_label.place orelse if (by_finger) .above else .beside, says, label_opacity, view_size, options.layer);
+            }
+        }
+
+        fn usesFinger(ui: *const Ui) bool {
+            if (ui.primaryPointer()) |pointer| return pointer.kind == .touch;
+            const device = ui.lastPressDevice() orelse return !ui.environment().pointing.fine;
+            return device == .touch;
+        }
+
+        fn strongFlickDistance(view_length: f32) f32 {
+            const stroke = @min(view_length * strong_flick_view_share, strong_flick_greatest_stroke);
+            return stroke + stroke / strong_flick_seconds * flick_speed_kept_at_lift * zui.Gestures.momentum_seconds;
+        }
+
+        /// A page nearer to `place`, unless the thumb lies there.
+        fn pagedToward(place: f32, thumb_start: f32, thumb_length: f32, offset: f32, view_length: f32, overflow: f32) f32 {
+            const page = view_length * page_share;
+            if (place < thumb_start) return @max(offset - page, 0);
+            if (place > thumb_start + thumb_length) return @min(offset + page, overflow);
+            return offset;
+        }
+
+        fn scrollSizing(vertical: bool, along: f32, across: f32) zui.Sizing2 {
+            return if (vertical) .{ .width = .fixed(across), .height = .fixed(along) } else .{ .width = .fixed(along), .height = .fixed(across) };
+        }
+
+        fn onScrollEdge(vertical: bool, along: f32, from_edge: f32, layer: i16, captures: bool) zui.Floating {
+            const corner: zui.AnchorPoint = if (vertical) .top_right else .bottom_left;
+            return .{
+                .attach_to = .parent,
+                .anchor = corner,
+                .attach_point = corner,
+                .offset = if (vertical) .{ -from_edge, along } else .{ along, -from_edge },
+                .z = layer,
+                .capture = captures,
+                .clip = .target,
+            };
+        }
+
+        fn between(from: f32, to: f32, share: f32) f32 {
+            return from + (to - from) * share;
+        }
+
+        fn radiusBetween(from: zui.CornerRadius, to: zui.CornerRadius, share: f32) zui.CornerRadius {
+            return .{
+                .top_left = between(from.top_left, to.top_left, share),
+                .top_right = between(from.top_right, to.top_right, share),
+                .bottom_left = between(from.bottom_left, to.bottom_left, share),
+                .bottom_right = between(from.bottom_right, to.bottom_right, share),
+            };
+        }
+
+        fn scrollChevrons(self: Self, ui: *Ui, vertical: bool, handle: SkinStyle, grown: f32, opacity: f32) void {
+            const names: [2]zui.design.Icon = if (!vertical) .{ .chevron_left, .chevron_right } else if (Ui.draws_transforms) .{ .chevron_down, .chevron_down } else .{ .arrow_up, .arrow_down };
+            if (self.iconGlyph(names[0]) == null) return;
+            var look = handle;
+            look.size = .{ 0, 0 };
+            look.text.color = faded(look.text.color, grown * opacity);
+            const from_middle = handle.gap / 2 * between(0.5, 1, grown);
+            const half_turned: Ui.Effects = if (Ui.draws_transforms) .{ .transform = .{ .rotation = std.math.pi } } else .{};
+            for (names, [_]f32{ -from_middle, from_middle }, 0..) |name, shift, index| {
+                ui.open(.{
+                    .effects = if (Ui.draws_transforms and vertical and index == 0) &half_turned else null,
+                    .floating = .{ .attach_to = .parent, .anchor = .center, .attach_point = .center, .offset = if (vertical) .{ 0, shift } else .{ shift, 0 }, .z = 0, .capture = false, .clip = .target },
+                });
+                self.icon(ui, name, look);
+                ui.close();
+            }
+        }
+
+        /// Ticks along a strip, those too close to hit apart in one group.
+        const ScrollTickGroups = struct {
+            ticks: []const ScrollTick,
+            strip_length: f32,
+            least_gap: f32,
+            reach: f32,
+            index: u32 = 0,
+            previous_end: ?f32 = null,
+
+            const Group = struct {
+                first: u32,
+                count: u32,
+                start: f32,
+                end: f32,
+                reach_start: f32,
+                reach_end: f32,
+
+                /// The one after `last_tick`, which counts from 1, or the first.
+                fn after(group: Group, last_tick: u32) u32 {
+                    const was_in_group = last_tick > group.first and last_tick <= group.first + group.count;
+                    return group.first + if (was_in_group) (last_tick - group.first) % group.count else 0;
+                }
+            };
+
+            fn of(ticks: []const ScrollTick, strip_length: f32, by_finger: bool) ScrollTickGroups {
+                return .{ .ticks = ticks, .strip_length = strip_length, .least_gap = if (by_finger) 16 else 7, .reach = if (by_finger) 22 else 7 };
+            }
+
+            fn place(groups: *const ScrollTickGroups, index: u32) f32 {
+                return std.math.clamp(groups.ticks[index].at, 0, 1) * groups.strip_length;
+            }
+
+            fn next(groups: *ScrollTickGroups) ?Group {
+                const first = groups.index;
+                if (first >= groups.ticks.len) return null;
+                const start = groups.place(first);
+                var end = start;
+                groups.index += 1;
+                const following: ?f32 = while (groups.index < groups.ticks.len) : (groups.index += 1) {
+                    const found = groups.place(groups.index);
+                    if (found - end >= groups.least_gap) break found;
+                    end = found;
+                } else null;
+                const before = if (groups.previous_end) |previous| (previous + start) / 2 else 0;
+                const beyond = if (following) |found| (end + found) / 2 else groups.strip_length;
+                groups.previous_end = end;
+                return .{
+                    .first = first,
+                    .count = groups.index - first,
+                    .start = start,
+                    .end = end,
+                    .reach_start = @max(before, start - groups.reach),
+                    .reach_end = @min(beyond, end + groups.reach),
+                };
+            }
+        };
+
+        fn tickGroupAt(ticks: []const ScrollTick, strip_length: f32, place: f32) ?ScrollTickGroups.Group {
+            var groups: ScrollTickGroups = .of(ticks, strip_length, false);
+            while (groups.next()) |group| {
+                if (place >= group.reach_start and place < group.reach_end) return group;
+            }
+            return null;
+        }
+
+        fn scrollTicks(self: Self, ui: *Ui, strip_id: zui.Id, options: ScrollbarOptions, vertical: bool, strip_length: f32, by_finger: bool, shown: bool, opacity: f32, pointed: ?ScrollTickGroups.Group) void {
+            const inset = self.style(ui, .scroll_thumb, .idle).padding.top;
+            const resting = self.style(ui, .scroll_tick, .idle);
+            const strip = self.style(ui, .scroll_track, .idle);
+            var groups: ScrollTickGroups = .of(options.ticks, strip_length, by_finger);
+            while (groups.next()) |group| {
+                const is_pointed = if (pointed) |found| found.first == group.first else false;
+                const look = if (is_pointed) self.style(ui, .scroll_tick, .hovered) else resting;
+                if (opacity > 0) ui.box(.{
+                    .floating = onScrollEdge(vertical, wholeSteps(ui, group.start - look.size[1] / 2, if (vertical) .y else .x), inset, 0, false),
+                    .decoration = .{ .background = if (look.background) |color| faded(color, opacity) else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
+                    .layout = .{ .sizing = scrollSizing(vertical, group.end - group.start + look.size[1], look.size[0]) },
+                });
+                if (options.ticks_clickable) ui.box(.{
+                    .id = strip_id.indexedChild("tick", group.first),
+                    .interactive = !by_finger or shown or finger_taps_page_while_bar_is_hidden,
+                    .cursor = .pointer,
+                    .gestures = if (by_finger) .{} else .{ .pan = if (vertical) .vertical else .horizontal },
+                    .semantics = .{ .role = .button, .label = options.ticks[group.first].name },
+                    .floating = onScrollEdge(vertical, group.reach_start, 0, 0, true),
+                    .layout = .{ .sizing = scrollSizing(vertical, group.reach_end - group.reach_start, if (by_finger and shown) @max(strip.size[0], self.style(ui, .scroll_handle, .idle).hit_size[0]) else strip.size[0]) },
+                });
+            }
+        }
+
+        const ScrollLabelTarget = struct { start: f32, length: f32, from_edge: f32 };
+
+        fn scrollLabel(self: Self, ui: *Ui, id: zui.Id, vertical: bool, target: ScrollLabelTarget, place: ScrollLabelPlace, says: []const u8, opacity: f32, view: [2]f32, layer: i16) void {
+            const look = self.style(ui, .tooltip, .idle);
+            var text_style = singleLine(look.text);
+            text_style.color = faded(text_style.color, opacity);
+            const text_size = ui.measureText(says, text_style);
+            const size: [2]f32 = .{ @ceil(text_size[0] + look.padding.total(.x)), @ceil(text_size[1] + look.padding.total(.y)) };
+            const length = size[if (vertical) 1 else 0];
+            const last_start = @max(view[if (vertical) 1 else 0] - length - scroll_label_margin, scroll_label_margin);
+            const before = target.start - length - scroll_label_margin;
+            const after = target.start + target.length + scroll_label_margin;
+            const start = switch (place) {
+                .beside => target.start + (target.length - length) / 2,
+                .above => if (before >= scroll_label_margin) before else after,
+                .below => if (after <= last_start) after else before,
+            };
+            ui.open(.{
+                .id = id,
+                .floating = onScrollEdge(vertical, std.math.clamp(start, scroll_label_margin, last_start), if (place == .beside) target.from_edge else scroll_label_margin, layer +| 1, false),
+                .decoration = .{
+                    .background = if (look.background) |color| faded(color, opacity) else null,
+                    .corner_radius = look.corner_radius,
+                    .corner_shape = look.corner_shape,
+                },
+                .layout = .{ .sizing = .{ .width = .fixed(size[0]), .height = .fixed(size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
+            });
+            centeredText(ui, says, text_style, .both);
             ui.close();
         }
 

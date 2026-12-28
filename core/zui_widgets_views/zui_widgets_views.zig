@@ -194,7 +194,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
 
             const visible = zui_widgets.visibleRows(count, offset, view_height, line_height);
             const overflows = heightOf(count, line_height) > view_height;
-            const scrollbar_room = if (overflows) self.widgets.style(ui, .scroll_track, .idle).size[0] else 0;
+            const scrollbar_room = if (overflows) self.widgets.scrollbarRoom(ui) else 0;
 
             ui.open(.{
                 .id = id,

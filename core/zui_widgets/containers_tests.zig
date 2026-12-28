@@ -270,13 +270,24 @@ const Inbox = struct {
     const track = area.child("vertical_track");
     const thumb = track.child("thumb");
 
+    const label = track.child("label");
+    const resting_thickness = 4;
+    const thickness_in_use = 8;
+
     rows: usize = 40,
     left: f32 = 0,
+    used: Widgets = widgets,
+    scrollbar: Widgets.ScrollbarOptions = .{},
+    clicked_rows: usize = 0,
 
     fn declare(app: *Inbox, ui: *Ui) void {
         ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(300 + app.left) }, .padding = .{ .left = app.left } } });
-        const scrolled = widgets.scrollArea(ui, area, .{ .height = .fixed(200), .label = "Inbox" });
-        for (0..app.rows) |index| ui.box(.{ .id = .indexed("row", index), .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(20) } } });
+        const scrolled = app.used.scrollArea(ui, area, .{ .height = .fixed(200), .label = "Inbox", .scrollbar = app.scrollbar });
+        for (0..app.rows) |index| {
+            const row: zui.Id = .indexed("row", index);
+            if (ui.clicked(row)) app.clicked_rows += 1;
+            ui.box(.{ .id = row, .interactive = true, .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(20) } } });
+        }
         scrolled.end(ui);
         ui.close();
     }
@@ -302,11 +313,11 @@ test "a scroll area scrolls with the wheel, and its thumb shows where and how mu
     const track_width = tokens.target_floors.get(.pointer);
     const track = frame.rectOf(Inbox.track).?;
     try testing.expectEqual(zui.Rect{ .x = 300 - track_width, .y = 0, .width = track_width, .height = 200 }, track);
-    try testing.expectEqual(@as(f32, 300 - track_width), frame.rectOf(.indexed("row", 0)).?.width);
+    try testing.expectEqual(@as(f32, 300), frame.rectOf(.indexed("row", 0)).?.width);
     const at_top = try thumbRectangle(frame, Inbox.area);
     try testing.expectEqual(@as(f32, 2), at_top.y);
     try testing.expectApproxEqAbs((200 - 4) * 200.0 / 800.0, at_top.height, 0.5);
-    try testing.expectEqual((tokens.control_heights.get(.medium) - 4) / 4, at_top.width);
+    try testing.expectEqual(@as(f32, Inbox.resting_thickness), at_top.width);
     try testing.expectEqual(@as(f32, 300 - 2), at_top.x + at_top.width);
 
     const middle = try driver.pointOn(Inbox.area, .{ 0.5, 0.5 });
@@ -328,35 +339,412 @@ test "the thumb is as thick and as far from the edge wherever the area lands, in
         const frame = try fixture.driver.frame(&app, Inbox.declare, &.{});
 
         const thumb = try thumbRectangle(frame, Inbox.area);
-        const resting_thickness = (tokens.control_heights.get(.medium) - 4) / 4;
-        try testing.expectApproxEqAbs(@round(resting_thickness * scale), thumb.width * scale, 1e-3);
+        try testing.expectApproxEqAbs(@round(Inbox.resting_thickness * scale), thumb.width * scale, 1e-3);
         const area_right_in_pixels = @round((left + 300) * scale);
         try testing.expectApproxEqAbs(@round(2 * scale), area_right_in_pixels - (thumb.x + thumb.width) * scale, 1e-3);
     };
 }
 
-test "the thumb is thin at rest, wider and darker while the pointer is over its track, and darker still while dragged" {
+test "at every density the thumb is thin at rest, wider and darker while the pointer is over its strip, darker still while dragged, and no track is drawn" {
+    for (std.enums.values(zui.design.Density)) |density| {
+        var dense_tokens: zui.design.Tokens(Ui, void) = .{};
+        _ = zui_design.resolve(zui_design.default, .{ .theme = .dark, .factors = .{ .spacing = switch (density) {
+            inline else => |known| @field(zui.design.Spacing, @tagName(known)),
+        } } }, &dense_tokens);
+        var fixture: Fixture(Ui) = .{};
+        var app: Inbox = .{ .used = .{ .skin = .{ .tokens = &dense_tokens } } };
+        var frame = try startInbox(&fixture, &app);
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        try testing.expectEqual(Inbox.resting_thickness, (try thumbRectangle(frame, Inbox.area)).width);
+        const at_rest_alpha = try thumbAlpha(frame, Inbox.area);
+
+        frame = try driver.hover(&app, Inbox.declare, Inbox.track);
+        for (0..30) |_| frame = try driver.frame(&app, Inbox.declare, &.{});
+        try testing.expectEqual(Inbox.thickness_in_use, (try thumbRectangle(frame, Inbox.area)).width);
+        const hovered_alpha = try thumbAlpha(frame, Inbox.area);
+        try testing.expect(hovered_alpha > at_rest_alpha);
+        try testing.expectEqual(null, rectangleOf(frame, Inbox.track));
+
+        const thumb_center = try driver.pointOn(Inbox.thumb, .{ 0.5, 0.5 });
+        frame = try pressMouse(&fixture, &app, thumb_center);
+        for (0..30) |_| frame = try driver.frame(&app, Inbox.declare, &.{});
+        try testing.expectEqual(Inbox.thickness_in_use, (try thumbRectangle(frame, Inbox.area)).width);
+        try testing.expect(try thumbAlpha(frame, Inbox.area) > hovered_alpha);
+        try testing.expectEqual(null, rectangleOf(frame, Inbox.track));
+        try testing.expectEqual(24, frame.rectOf(Inbox.track).?.width);
+    }
+}
+
+fn mouseAt(fixture: *Fixture(Ui), position: [2]f32, held: bool) zui.Pointer {
+    return .{ .id = .mouse, .kind = .mouse, .position = position, .at = fixture.driver.now, .buttons = if (held) .of(&.{.primary}) else .{} };
+}
+
+fn pressMouse(fixture: *Fixture(Ui), app: *Inbox, position: [2]f32) !*const Ui.Frame {
+    _ = try fixture.driver.frame(app, Inbox.declare, &.{.{ .pointer_move = .{ .pointer = mouseAt(fixture, position, false) } }});
+    return fixture.driver.frame(app, Inbox.declare, &.{.{ .pointer_down = .{ .pointer = mouseAt(fixture, position, true) } }});
+}
+
+fn moveMouse(fixture: *Fixture(Ui), app: *Inbox, position: [2]f32) !*const Ui.Frame {
+    _ = try fixture.driver.frame(app, Inbox.declare, &.{.{ .pointer_move = .{ .pointer = mouseAt(fixture, position, true) } }});
+    return fixture.driver.frame(app, Inbox.declare, &.{});
+}
+
+fn releaseMouse(fixture: *Fixture(Ui), app: *Inbox, position: [2]f32) !*const Ui.Frame {
+    _ = try fixture.driver.frame(app, Inbox.declare, &.{.{ .pointer_up = .{ .pointer = mouseAt(fixture, position, false) } }});
+    return fixture.driver.frame(app, Inbox.declare, &.{});
+}
+
+fn waitSeconds(fixture: *Fixture(Ui), app: *Inbox, seconds: f32) !*const Ui.Frame {
+    for (0..@intFromFloat(seconds * 60)) |_| _ = try fixture.driver.frame(app, Inbox.declare, &.{});
+    return fixture.driver.frame(app, Inbox.declare, &.{});
+}
+
+fn startInboxWithHiddenBar(fixture: *Fixture(Ui), app: *Inbox) !void {
+    _ = try startInbox(fixture, app);
+    const frame = try waitSeconds(fixture, app, 2.5);
+    try testing.expectEqual(0, try thumbAlpha(frame, Inbox.area));
+}
+
+test "a click on the strip pages while no bar is drawn, and never reaches the row beneath" {
     var fixture: Fixture(Ui) = .{};
     var app: Inbox = .{};
-    var frame = try startInbox(&fixture, &app);
+    try startInboxWithHiddenBar(&fixture, &app);
     defer fixture.deinit();
-    const driver = &fixture.driver;
-    const resting = (tokens.control_heights.get(.medium) - 4) / 4;
-    const at_rest_alpha = try thumbAlpha(frame, Inbox.area);
+    const at_edge: [2]f32 = .{ 280, 150 };
+    _ = try pressMouse(&fixture, &app, at_edge);
+    const frame = try releaseMouse(&fixture, &app, at_edge);
+    try testing.expectEqual(180, Inbox.offset(&fixture));
+    try testing.expectEqual(0, app.clicked_rows);
+    try testing.expect(try thumbAlpha(frame, Inbox.area) > 0);
 
-    frame = try driver.hover(&app, Inbox.declare, Inbox.track);
-    for (0..30) |_| frame = try driver.frame(&app, Inbox.declare, &.{});
-    try testing.expectEqual(resting + 4, (try thumbRectangle(frame, Inbox.area)).width);
-    const hovered_alpha = try thumbAlpha(frame, Inbox.area);
-    try testing.expect(hovered_alpha > at_rest_alpha);
-    const track_fill = rectangleOf(frame, Inbox.track) orelse return error.NoTrackFill;
-    try testing.expect(track_fill.color.a > 0 and track_fill.color.a < 32);
+    _ = try pressMouse(&fixture, &app, .{ 270, 150 });
+    _ = try releaseMouse(&fixture, &app, .{ 270, 150 });
+    try testing.expectEqual(1, app.clicked_rows);
+}
 
-    const thumb_center = try driver.pointOn(Inbox.thumb, .{ 0.5, 0.5 });
-    const mouse: zui.Pointer = .{ .id = .mouse, .kind = .mouse, .position = thumb_center, .at = driver.now };
-    _ = try driver.frame(&app, Inbox.declare, &.{.{ .pointer_down = .{ .pointer = mouse } }});
-    for (0..30) |_| frame = try driver.frame(&app, Inbox.declare, &.{});
-    try testing.expect(try thumbAlpha(frame, Inbox.area) > hovered_alpha);
+test "the thumb is grabbed anywhere across the strip while no bar is drawn, and its release does not page" {
+    for ([_]f32{ 277, 288, 299 }) |across| {
+        var fixture: Fixture(Ui) = .{};
+        var app: Inbox = .{};
+        try startInboxWithHiddenBar(&fixture, &app);
+        defer fixture.deinit();
+        _ = try pressMouse(&fixture, &app, .{ across, 20 });
+        _ = try moveMouse(&fixture, &app, .{ 150, 20 + 147.0 / 2.0 });
+        try testing.expectApproxEqAbs(@as(f32, 300), Inbox.offset(&fixture), 1);
+        _ = try moveMouse(&fixture, &app, .{ 150, 400 });
+        try testing.expectEqual(600, Inbox.offset(&fixture));
+        _ = try releaseMouse(&fixture, &app, .{ 150, 400 });
+        try testing.expectEqual(600, Inbox.offset(&fixture));
+    }
+}
+
+test "a press held on the strip pages until the thumb is under the pointer, and its release pages no further" {
+    var fixture: Fixture(Ui) = .{};
+    var app: Inbox = .{ .rows = 200 };
+    try startInboxWithHiddenBar(&fixture, &app);
+    defer fixture.deinit();
+    const at: [2]f32 = .{ 290, 100 };
+    _ = try pressMouse(&fixture, &app, at);
+    _ = try waitSeconds(&fixture, &app, 0.3);
+    try testing.expectEqual(0, Inbox.offset(&fixture));
+    const frame = try waitSeconds(&fixture, &app, 3);
+    const thumb = try thumbRectangle(frame, Inbox.area);
+    try testing.expect(thumb.y <= at[1] and at[1] <= thumb.y + thumb.height);
+    const reached = Inbox.offset(&fixture);
+    try testing.expect(reached > 180 and reached < 3800);
+    _ = try releaseMouse(&fixture, &app, at);
+    try testing.expectEqual(reached, Inbox.offset(&fixture));
+}
+
+test "a strip that jumps puts the thumb under the pointer at the press and drags it from there" {
+    var fixture: Fixture(Ui) = .{};
+    var app: Inbox = .{ .scrollbar = .{ .strip_click = .jumps } };
+    try startInboxWithHiddenBar(&fixture, &app);
+    defer fixture.deinit();
+    _ = try pressMouse(&fixture, &app, .{ 290, 100 });
+    try testing.expectApproxEqAbs(@as(f32, 300), Inbox.offset(&fixture), 1);
+    _ = try moveMouse(&fixture, &app, .{ 290, 100 + 147.0 / 4.0 });
+    try testing.expectApproxEqAbs(@as(f32, 450), Inbox.offset(&fixture), 1);
+}
+
+const Finger = struct {
+    fixture: *Fixture(Ui),
+    app: *Inbox,
+
+    fn at(finger: Finger, position: [2]f32, held: bool) zui.Pointer {
+        return .{ .id = @enumFromInt(1), .kind = .touch, .position = position, .at = finger.fixture.driver.now, .buttons = if (held) .of(&.{.primary}) else .{} };
+    }
+
+    fn down(finger: Finger, position: [2]f32) !void {
+        _ = try finger.fixture.driver.frame(finger.app, Inbox.declare, &.{.{ .pointer_down = .{ .pointer = finger.at(position, true) } }});
+        _ = try finger.fixture.driver.frame(finger.app, Inbox.declare, &.{});
+    }
+
+    fn move(finger: Finger, position: [2]f32) !void {
+        _ = try finger.fixture.driver.frame(finger.app, Inbox.declare, &.{.{ .pointer_move = .{ .pointer = finger.at(position, true) } }});
+        _ = try finger.fixture.driver.frame(finger.app, Inbox.declare, &.{});
+    }
+
+    fn up(finger: Finger, position: [2]f32) !void {
+        _ = try finger.fixture.driver.frame(finger.app, Inbox.declare, &.{.{ .pointer_up = .{ .pointer = finger.at(position, false) } }});
+        _ = try finger.fixture.driver.frame(finger.app, Inbox.declare, &.{});
+    }
+
+    fn flickUp(finger: Finger) !void {
+        const driver = &finger.fixture.driver;
+        _ = try driver.frame(finger.app, Inbox.declare, &.{.{ .pointer_down = .{ .pointer = finger.at(.{ 100, 180 }, true) } }});
+        for (1..7) |step| _ = try driver.frame(finger.app, Inbox.declare, &.{.{ .pointer_move = .{ .pointer = finger.at(.{ 100, 180 - 20 * @as(f32, @floatFromInt(step)) }, true) } }});
+        _ = try driver.frame(finger.app, Inbox.declare, &.{.{ .pointer_up = .{ .pointer = finger.at(.{ 100, 60 }, false) } }});
+        for (0..3) |_| _ = try driver.frame(finger.app, Inbox.declare, &.{});
+    }
+};
+
+const handle_size: [2]f32 = .{ 22, 38 };
+
+test "a finger's thumb turns into the handle after two flicks, one element growing there and shrinking back before it fades" {
+    for ([_]bool{ false, true }) |reduced_motion| {
+        var fixture: Fixture(Ui) = .{};
+        var app: Inbox = .{ .rows = 400 };
+        _ = try startInbox(&fixture, &app);
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        if (reduced_motion) _ = try driver.frame(&app, Inbox.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+        const finger: Finger = .{ .fixture = &fixture, .app = &app };
+
+        try finger.flickUp();
+        var frame = try waitSeconds(&fixture, &app, 0.4);
+        try testing.expectEqual(Inbox.resting_thickness, (try thumbRectangle(frame, Inbox.area)).width);
+        try finger.flickUp();
+        var widths_between: usize = 0;
+        var width: f32 = 0;
+        for (0..60) |_| {
+            frame = try driver.frame(&app, Inbox.declare, &.{});
+            const drawn = try thumbRectangle(frame, Inbox.area);
+            try testing.expect(drawn.width >= width);
+            width = drawn.width;
+            if (width > Inbox.resting_thickness and width < handle_size[0]) widths_between += 1;
+        }
+        const drawn = try thumbRectangle(frame, Inbox.area);
+        try testing.expectApproxEqAbs(handle_size[0], drawn.width, 0.01);
+        try testing.expectApproxEqAbs(handle_size[1], drawn.height, 0.01);
+        const target = frame.rectOf(Inbox.thumb).?;
+        try testing.expectEqual([2]f32{ 44, 44 }, [2]f32{ target.width, target.height });
+
+        var was_resting_while_drawn = false;
+        for (0..260) |_| {
+            frame = try driver.frame(&app, Inbox.declare, &.{});
+            const back = try thumbRectangle(frame, Inbox.area);
+            const alpha = try thumbAlpha(frame, Inbox.area);
+            if (back.width > Inbox.resting_thickness) {
+                if (back.width < handle_size[0]) widths_between += 1;
+                try testing.expect(alpha > 60);
+            } else if (alpha > 60) was_resting_while_drawn = true;
+        }
+        try testing.expect(was_resting_while_drawn);
+        try testing.expectEqual(0, try thumbAlpha(frame, Inbox.area));
+        try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+        if (reduced_motion) try testing.expectEqual(0, widths_between) else try testing.expect(widths_between > 8);
+    }
+}
+
+test "the handle is dragged from anywhere in its target to the end, and the bar alone is not" {
+    var fixture: Fixture(Ui) = .{};
+    var app: Inbox = .{ .rows = 400 };
+    try startInboxWithHiddenBar(&fixture, &app);
+    defer fixture.deinit();
+    const finger: Finger = .{ .fixture = &fixture, .app = &app };
+
+    try finger.down(.{ 290, 150 });
+    for (1..5) |step| try finger.move(.{ 290, 150 - 20 * @as(f32, @floatFromInt(step)) });
+    const swiped = Inbox.offset(&fixture);
+    try testing.expect(swiped > 40 and swiped <= 80);
+    try finger.up(.{ 290, 70 });
+    _ = try waitSeconds(&fixture, &app, 3);
+
+    try finger.flickUp();
+    try finger.flickUp();
+    const frame = try waitSeconds(&fixture, &app, 0.6);
+    const target = frame.rectOf(Inbox.thumb).?;
+    try finger.down(.{ target.x + 2, target.y + 40 });
+    try finger.move(.{ target.x, 300 });
+    try testing.expectEqual(7800, Inbox.offset(&fixture));
+    try finger.move(.{ target.x, target.y - 300 });
+    try testing.expectEqual(0, Inbox.offset(&fixture));
+    try finger.up(.{ target.x, target.y - 300 });
+    try testing.expectEqual(0, app.clicked_rows);
+}
+
+test "a finger's tap on the strip pages, and the handle follows its rule" {
+    const Case = struct { rows: usize, handle: Widgets.ScrollHandle, after: ?usize };
+    for ([_]Case{
+        .{ .rows = 400, .handle = .{ .after_flicks = 1 }, .after = 1 },
+        .{ .rows = 400, .handle = .{ .after_flicks = 3 }, .after = 3 },
+        .{ .rows = 19, .handle = .{ .after_flicks = 1 }, .after = null },
+        .{ .rows = 400, .handle = .{ .beyond_flicks = 2 }, .after = 1 },
+        .{ .rows = 40, .handle = .{ .beyond_flicks = 2 }, .after = null },
+        .{ .rows = 400, .handle = .never, .after = null },
+    }) |case| {
+        var fixture: Fixture(Ui) = .{};
+        var app: Inbox = .{ .rows = case.rows, .scrollbar = .{ .handle = case.handle } };
+        try startInboxWithHiddenBar(&fixture, &app);
+        defer fixture.deinit();
+        const finger: Finger = .{ .fixture = &fixture, .app = &app };
+        try finger.down(.{ 290, 190 });
+        try finger.up(.{ 290, 190 });
+        try testing.expectEqual(180, Inbox.offset(&fixture));
+        fixture.ui.setScrollOffset(Inbox.area, .{ 0, 0 });
+        _ = try waitSeconds(&fixture, &app, 3);
+
+        var turned_after: ?usize = null;
+        for (1..5) |flick| {
+            try finger.flickUp();
+            const frame = try waitSeconds(&fixture, &app, 0.4);
+            if (turned_after == null and (try thumbRectangle(frame, Inbox.area)).width > Inbox.thickness_in_use) turned_after = flick;
+        }
+        try testing.expectEqual(case.after, turned_after);
+    }
+}
+
+test "a scrollbar's label shows only while dragged, beside a mouse's thumb and above a finger's handle unless placed, inside the view at both ends" {
+    const Case = struct { by_finger: bool, place: ?Widgets.ScrollLabelPlace, expected: Widgets.ScrollLabelPlace };
+    for ([_]Case{
+        .{ .by_finger = false, .place = null, .expected = .beside },
+        .{ .by_finger = true, .place = null, .expected = .above },
+        .{ .by_finger = false, .place = .above, .expected = .above },
+        .{ .by_finger = true, .place = .beside, .expected = .beside },
+        .{ .by_finger = false, .place = .below, .expected = .below },
+    }) |case| {
+        var fixture: Fixture(Ui) = .{};
+        var app: Inbox = .{ .rows = 400, .scrollbar = .{ .handle = .{ .beyond_flicks = 1 }, .position_label = .{ .place = case.place } } };
+        _ = try startInbox(&fixture, &app);
+        defer fixture.deinit();
+        const finger: Finger = .{ .fixture = &fixture, .app = &app };
+        if (case.by_finger) {
+            try finger.flickUp();
+            fixture.ui.setScrollOffset(Inbox.area, .{ 0, 0 });
+        }
+        var frame = try waitSeconds(&fixture, &app, 0.5);
+        try testing.expectEqual(null, frame.rectOf(Inbox.label));
+        const from = try fixture.driver.pointOn(Inbox.thumb, .{ 0.5, 0.5 });
+        if (case.by_finger) try finger.down(from) else _ = try pressMouse(&fixture, &app, from);
+        for ([_]f32{ from[1] + 5, 100, 400 }) |along| {
+            if (case.by_finger) try finger.move(.{ from[0], along }) else _ = try moveMouse(&fixture, &app, .{ from[0], along });
+            frame = try waitSeconds(&fixture, &app, 0.3);
+            const label = frame.rectOf(Inbox.label).?;
+            try testing.expect(label.x >= 0 and label.y >= 0 and label.x + label.width <= 300 and label.y + label.height <= 200);
+            if (along != 100) continue;
+            try testing.expect(textBounds(frame, "50%") != null);
+            const thumb = try thumbRectangle(frame, Inbox.area);
+            switch (case.expected) {
+                .beside => try testing.expect(label.x + label.width < thumb.x),
+                .above => try testing.expect(label.y + label.height < thumb.y),
+                .below => try testing.expect(label.y > thumb.y + thumb.height),
+            }
+        }
+        if (case.by_finger) try finger.up(.{ from[0], 400 }) else _ = try releaseMouse(&fixture, &app, .{ from[0], 400 });
+        frame = try waitSeconds(&fixture, &app, 0.5);
+        try testing.expectEqual(null, frame.rectOf(Inbox.label));
+    }
+}
+
+test "a click on a tick goes to it, one of several drawn together to each in turn, and ticks that take no clicks page" {
+    const ticks = [_]Widgets.ScrollTick{ .{ .at = 0.3, .name = "May" }, .{ .at = 0.7, .name = "June" }, .{ .at = 0.71, .name = "July" } };
+    var fixture: Fixture(Ui) = .{};
+    var app: Inbox = .{ .rows = 400, .scrollbar = .{ .ticks = &ticks, .ticks_clickable = true } };
+    try startInboxWithHiddenBar(&fixture, &app);
+    defer fixture.deinit();
+
+    const on_may: [2]f32 = .{ 282, 60 };
+    _ = try pressMouse(&fixture, &app, on_may);
+    var frame = try releaseMouse(&fixture, &app, on_may);
+    try testing.expect(Inbox.offset(&fixture) < 2350);
+    frame = try waitSeconds(&fixture, &app, 0.4);
+    try testing.expectApproxEqAbs(8000 * 0.3 - 50, Inbox.offset(&fixture), 0.01);
+    try testing.expect(textBounds(frame, "May") != null);
+    try testing.expectEqualStrings("May", (try nodeOf(frame, Inbox.track.indexedChild("tick", 0))).label);
+
+    const on_both: [2]f32 = .{ 282, 141 };
+    for ([_]f32{ 0.7, 0.71, 0.7 }) |at| {
+        _ = try pressMouse(&fixture, &app, on_both);
+        _ = try releaseMouse(&fixture, &app, on_both);
+        frame = try waitSeconds(&fixture, &app, 0.4);
+        try testing.expectApproxEqAbs(8000 * at - 50, Inbox.offset(&fixture), 0.01);
+    }
+
+    app.scrollbar.ticks_clickable = false;
+    fixture.ui.setScrollOffset(Inbox.area, .{ 0, 0 });
+    _ = try waitSeconds(&fixture, &app, 0.2);
+    _ = try pressMouse(&fixture, &app, on_may);
+    _ = try releaseMouse(&fixture, &app, on_may);
+    try testing.expectEqual(180, Inbox.offset(&fixture));
+}
+
+test "with reduced motion a tick is gone to at once" {
+    var fixture: Fixture(Ui) = .{};
+    var app: Inbox = .{ .rows = 400, .scrollbar = .{ .ticks = &.{.{ .at = 0.3 }}, .ticks_clickable = true } };
+    try startInboxWithHiddenBar(&fixture, &app);
+    defer fixture.deinit();
+    _ = try fixture.driver.frame(&app, Inbox.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+    _ = try pressMouse(&fixture, &app, .{ 282, 60 });
+    _ = try fixture.driver.frame(&app, Inbox.declare, &.{.{ .pointer_up = .{ .pointer = mouseAt(&fixture, .{ 282, 60 }, false) } }});
+    try testing.expectApproxEqAbs(8000 * 0.3 - 50, Inbox.offset(&fixture), 0.01);
+}
+
+test "right to left the bar lies at the edge where it is drawn, its strip under it and its label inside the view" {
+    var fixture: Fixture(Ui) = .{};
+    var app: Inbox = .{ .scrollbar = .{ .position_label = .{} } };
+    _ = try startInbox(&fixture, &app);
+    defer fixture.deinit();
+    _ = try fixture.driver.frame(&app, Inbox.declare, &.{.{ .environment = .{ .direction = .right_to_left } }});
+    _ = try fixture.driver.frame(&app, Inbox.declare, &.{});
+    const middle = try fixture.driver.pointOn(Inbox.thumb, .{ 0.5, 0.5 });
+    _ = try pressMouse(&fixture, &app, middle);
+    _ = try moveMouse(&fixture, &app, .{ middle[0], middle[1] + 60 });
+    const frame = try waitSeconds(&fixture, &app, 0.3);
+    const strip = frame.rectOf(Inbox.track).?;
+    const thumb = try thumbRectangle(frame, Inbox.area);
+    const label = frame.rectOf(Inbox.label).?;
+    const area = frame.rectOf(Inbox.area).?;
+    try testing.expect(strip.x <= thumb.x and thumb.x + thumb.width <= strip.x + strip.width);
+    try testing.expect(label.x >= area.x and label.x + label.width <= area.x + area.width);
+    try testing.expect(label.x + label.width < thumb.x or label.x > thumb.x + thumb.width);
+}
+
+const Chart = struct {
+    const area: zui.Id = .of("chart");
+
+    fn declare(_: *Chart, ui: *Ui) void {
+        const scrolled = widgets.scrollArea(ui, area, .{ .axis = .both, .width = .fixed(300), .height = .fixed(200) });
+        ui.box(.{ .layout = .{ .sizing = .{ .width = .fixed(900), .height = .fixed(900) } } });
+        scrolled.end(ui);
+    }
+};
+
+test "bars that cross each end where the other is drawn" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Chart = .{};
+    _ = try fixture.driver.frame(&app, Chart.declare, &.{});
+    const frame = try fixture.driver.frame(&app, Chart.declare, &.{});
+    const room = widgets.scrollbarRoom(&fixture.ui);
+    try testing.expectEqual(12, room);
+    try testing.expectEqual(200 - room, frame.rectOf(Chart.area.child("vertical_track")).?.height);
+    try testing.expectEqual(300 - room, frame.rectOf(Chart.area.child("horizontal_track")).?.width);
+}
+
+test "the handle's chevrons stand out from it, and it from the surface, in every theme and contrast" {
+    for ([_]zui.Environment.Theme{ .light, .dark }) |theme| for (std.enums.values(zui.Environment.Contrast)) |contrast| {
+        var themed: zui.design.Tokens(Ui, void) = .{};
+        _ = zui_design.resolve(zui_design.default, .{ .theme = theme, .contrast = zui_design.contrastDialOf(contrast) }, &themed);
+        const skin: zui_widgets.DesignSkin(Ui) = .{ .tokens = &themed };
+        for ([_]zui.WidgetState{ .idle, .pressed }) |state| {
+            const handle = skin.zuiStyle(.scroll_handle, state, &.{});
+            try testing.expect(zui_design.Contrast.of(handle.text.color, handle.background.?).ratio >= 3);
+            try testing.expect(zui_design.Contrast.of(themed.colors.get(.idle).get(.surface), handle.background.?).ratio >= 3);
+        }
+    };
 }
 
 test "dragging the thumb scrolls in proportion, and a click on the track beside it pages" {
@@ -407,7 +795,7 @@ test "a focused scroll area scrolls with the arrow keys, Page Up and Down, Home 
     try testing.expectEqual(@as(f32, 0), Inbox.offset(&fixture));
 }
 
-test "the thumb fades once scrolling has stopped for its idle time, unless the pointer is over the track" {
+test "the thumb is shown for 1.6 s once scrolling has stopped and then fades, unless the pointer is over its strip" {
     var fixture: Fixture(Ui) = .{};
     var app: Inbox = .{};
     var frame = try startInbox(&fixture, &app);
@@ -416,8 +804,10 @@ test "the thumb fades once scrolling has stopped for its idle time, unless the p
     try testing.expect(try thumbAlpha(frame, Inbox.area) > 0);
     try testing.expect(fixture.ui.nextFrame() != .on_event);
 
-    driver.now = driver.now.addSeconds(1);
-    for (0..20) |_| frame = try driver.frame(&app, Inbox.declare, &.{});
+    const resting_alpha = try thumbAlpha(frame, Inbox.area);
+    frame = try waitSeconds(&fixture, &app, 1.5);
+    try testing.expectEqual(resting_alpha, try thumbAlpha(frame, Inbox.area));
+    frame = try waitSeconds(&fixture, &app, 0.4);
     try testing.expectEqual(@as(u8, 0), try thumbAlpha(frame, Inbox.area));
     try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
 
@@ -438,7 +828,7 @@ test "where the user keeps scroll bars shown the thumb stays, asking for no fram
     _ = try startInbox(&fixture, &app);
     defer fixture.deinit();
     const driver = &fixture.driver;
-    driver.now = driver.now.addSeconds(1);
+    driver.now = driver.now.addSeconds(2);
     var frame = try driver.frame(&app, Inbox.declare, &.{.{ .environment = .{ .scroll_bars = .always } }});
     for (0..20) |_| frame = try driver.frame(&app, Inbox.declare, &.{});
     try testing.expect(try thumbAlpha(frame, Inbox.area) > 0);
@@ -470,7 +860,7 @@ test "a scrollbar shown always stays once scrolling has stopped, and asks for no
     var app: AlwaysShownList = .{};
     const driver = &fixture.driver;
     _ = try driver.frame(&app, AlwaysShownList.declare, &.{});
-    driver.now = driver.now.addSeconds(1);
+    driver.now = driver.now.addSeconds(2);
     var frame = try driver.frame(&app, AlwaysShownList.declare, &.{});
     for (0..20) |_| frame = try driver.frame(&app, AlwaysShownList.declare, &.{});
     try testing.expect(try thumbAlpha(frame, AlwaysShownList.list) > 0);

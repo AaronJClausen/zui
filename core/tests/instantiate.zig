@@ -457,7 +457,7 @@ fn declareContainersWith(widgets: anytype, ui: *Ui, scope: zui.Id) void {
     widgets.cardBody(ui, "body");
     ui.close();
     widgets.divider(ui, .{ .axis = .vertical, .inset = .both, .label = "or" });
-    const area = widgets.scrollArea(ui, scope.child("area"), .{ .axis = .both, .edge_fade = .card });
+    const area = widgets.scrollArea(ui, scope.child("area"), .{ .axis = .both, .edge_fade = .card, .scrollbar = .{ .strip_click = .jumps, .handle = .{ .beyond_flicks = 2 }, .position_label = .{ .text = "June", .place = .above }, .ticks = &.{.{ .at = widgets.scrollbarRoom(ui) / 100, .name = "May" }}, .ticks_clickable = true } });
     widgets.label(ui, "content");
     area.end(ui);
     const group = widgets.groupBox(ui, scope.child("group"), "group", .{ .description = "described" });

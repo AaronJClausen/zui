@@ -1078,8 +1078,10 @@ test "every part and every state reach the skin" {
     // A context that draws no gradients asks for no edge fades; the
     // containers' own tests draw them.
     const drawn_only_with_gradients = [_]zui_widgets.Part{ .scroll_edge_fade, .scroll_edge_fade_raised };
+    const drawn_only_by_a_finger_or_with_ticks = [_]zui_widgets.Part{ .scroll_handle, .scroll_tick };
     for (std.enums.values(zui_widgets.Part)) |part| {
         if (std.mem.indexOfScalar(zui_widgets.Part, &drawn_only_with_gradients, part) != null) continue;
+        if (std.mem.indexOfScalar(zui_widgets.Part, &drawn_only_by_a_finger_or_with_ticks, part) != null) continue;
         if (std.mem.indexOfScalar(zui_widgets.Part, &zui_widgets.data_parts, part) != null) continue;
         if (std.mem.indexOfScalar(zui_widgets.Part, &zui_widgets.views_parts, part) != null) continue;
         if (!asked.parts.get(part)) {

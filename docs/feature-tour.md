@@ -2477,6 +2477,31 @@ with `widgets.scrollbar(ui, table_id, rows_id, .y, .{})`, and
 `.{ .shown = .always }` keeps it shown while the content does not fit,
 whatever the setting.
 
+The scrollbar lies over the content's edge and takes no space. Only its
+thumb is drawn, and it fades 1.6 s after scrolling stops; the 24 units
+at the edge take a mouse's clicks, holds and drags even then, so keep
+small controls clear of them. Under a finger the thumb turns into a
+handle with chevrons after two flicks. `.scrollbar` changes what the bar
+does: a click that jumps instead of paging, when the handle appears, a
+label with the place while the thumb is dragged, and ticks that can take
+clicks.
+
+`src/ui/photos.zig`
+
+```zig
+const years = [_]Widgets.ScrollTick{ .{ .at = 0.25, .name = "2025" }, .{ .at = 0.7, .name = "2026" } };
+
+const photos = widgets.scrollArea(ui, .of("photos"), .{ .scrollbar = .{
+    .strip_click = .jumps,
+    .handle = .{ .after_flicks = 3 },
+    .position_label = .{ .text = app.monthInView() },
+    .ticks = &years,
+    .ticks_clickable = true,
+} });
+declarePhotos(app, ui);
+photos.end(ui);
+```
+
 <a id="widget-inputs"></a>
 
 ### Inputs · *shipped*

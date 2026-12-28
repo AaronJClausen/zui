@@ -1641,19 +1641,19 @@
     "text_field_caret_width": 2,
     "selection_handle_size": 18,
     "scrollbar": {
-      "thickness": {
-        "compact": 6,
-        "comfortable": 8,
-        "roomy": 10
-      },
-      "thickness_hovered": {
-        "compact": 10,
-        "comfortable": 12,
-        "roomy": 14
-      },
+      "strip": 24,
+      "thickness": 4,
+      "thickness_hovered": 8,
       "min_thumb": 32,
       "inset": 2,
-      "idle_fade_seconds": 0.8
+      "handle": {
+        "size": [22, 38],
+        "target": 44,
+        "inset": 6,
+        "chevron_size": 14
+      },
+      "tick": [8, 3],
+      "idle_fade_seconds": 1.6
     },
     "divider_thickness": 1,
     "max_dialog_width": 480,
@@ -2817,18 +2817,32 @@
         "thumb": {
           "thickness": "metrics.scrollbar.thickness",
           "corner": "indicator",
-          "color": "on_surface at 28% alpha; 44% when hovered; 56% while dragged",
+          "color": "on_surface at 36% alpha; 50% when hovered; 62% while dragged",
           "inset": 2
         },
+        "handle": {
+          "size": "metrics.scrollbar.handle",
+          "color": "surface mixed 50% toward on_surface; 74% while dragged; its up and down chevrons in surface",
+          "note": "the thumb itself turned into it, after two flicks by a finger, and turned back before it fades"
+        },
         "track": {
-          "color": "none; on_surface at 6% alpha while hovered"
+          "color": "none",
+          "note": "a strip over the content that takes the pointer whether or not the thumb is drawn"
+        },
+        "tick": {
+          "color": "accent",
+          "corner": "indicator"
+        },
+        "position_label": {
+          "look": "the tooltip's bubble",
+          "note": "only while dragged; beside a mouse's thumb, above a finger's handle"
         },
         "edge_fade": {
           "size": 16,
           "note": "a fade into the surface at an edge that has more content beyond it"
         }
       },
-      "states": "Thumbs fade out 0.8 s after scrolling stops, unless the pointer is over the track. Momentum scrolling follows the host."
+      "states": "Thumbs fade out 1.6 s after scrolling stops, unless the pointer is over the strip. Momentum scrolling follows the host."
     },
     {
       "id": "group_box",

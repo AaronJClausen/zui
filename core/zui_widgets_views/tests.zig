@@ -185,6 +185,22 @@ test "a code view declares only the lines in view, numbered in its gutter, and E
     try testing.expect(frame.rectOf(lineId(in_view + 1)) != null);
 }
 
+test "a code view's lines end where its scrollbar is drawn, and reach its edge where they all fit" {
+    for ([_]usize{ 1_000, 2 }) |lines| {
+        var fixture: Fixture = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var console: Console = .{ .log = .{ .lines = lines } };
+        for (0..2) |_| _ = try fixture.driver.frame(&console, Console.declare, &.{});
+        const frame = try fixture.driver.frame(&console, Console.declare, &.{});
+        const body = frame.rectOf(log_body_id).?;
+        const room = widgets.scrollbarRoom(&fixture.ui);
+        try testing.expect(room > 0);
+        const line = frame.rectOf(lineId(0)).?;
+        try testing.expectApproxEqAbs(body.x + body.width - if (lines == 2) 0 else room, line.x + line.width, 0.01);
+    }
+}
+
 test "highlighted lines draw in the selection's colors, the current line tinted, and an error's level tag on the danger's container" {
     var fixture: Fixture = .{};
     try fixture.init();
