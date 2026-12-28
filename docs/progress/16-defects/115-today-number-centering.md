@@ -42,13 +42,13 @@ yet measured).
   week, at each of those settings, alone, over a chosen day and in a
   range
 - [x] the alignment check reports the case as it is at `504aafdc`
-- [ ] the owner's look at the `today_*` previews at larger text
+- [x] the owner's look at the `today_*` previews at larger text
 
 **Waits for** nothing.
 
 **Spec.** §18.8, §19.2.1.
 
-**Status.** Built; the owner's look is left.
+**Status.** Done: built, and accepted by the owner on 2026-12-27.
 
 - `calendarTodayMark` now draws the ring and fill as a floating box on
   the day, in order at `z` 0 before the number, with `capture` off and
@@ -72,7 +72,6 @@ yet measured).
   at `504aafdc`, the review's alignment test reported 2378 findings in
   the calendar's previews against 584 now.
 - SPEC.md §18.8's audit bullet names the new finding.
-- Remaining: the owner's look at the `today_*` previews at larger text.
-  The other labels the check finds are
+- The other labels the check finds are
   `16-defects:118-label-overflow`'s, and the review's and the tour's
   sweeps let them pass until then.

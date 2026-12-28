@@ -71,8 +71,7 @@ three full-matrix runs that pass core's Windows shards, gains from it.
 
 **Spec.** None.
 
-**Status.** Built, and waiting on CI. Neither box can be ticked before
-the owner pushes.
+**Status.** Built and pushed on 2026-12-27, and waiting on CI.
 
 *The shards.* There are three, chosen by a simulation of each shard's
 binaries started in random order on a runner's cores, scaled by the jobs
@@ -129,7 +128,7 @@ the run's page and `gh run view` already say in the job's annotation.
 were over 480 s in 51586504542, and 387 and 308 s in 52104574968;
 nothing here changes them.
 
-*What remains.* The owner's look, a push, and then to check:
+*What remains.* To check:
 
 - that each whole job of the push, and of three full-matrix runs, took
   under 480 s, but for those annotated "not acquired by Runner";

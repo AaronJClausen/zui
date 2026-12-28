@@ -260,6 +260,8 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:87-clock-face`](11-polish/87-clock-face.md) A clock shows the time chosen, by day or night | done: twelve ticks over a band, moving hands and phase icons; accepted by the owner |
 | [`11-polish:96-icon-font-everywhere`](11-polish/96-icon-font-everywhere.md) Every app draws its icons | done: every app loads the icon font and `Diagnostics.missing_icons` is 0; accepted by the owner |
 | [`11-polish:97-hit-area-apart`](11-polish/97-hit-area-apart.md) A control's hit area grows without its look | done: `hit_size` grows a region without its look; `init` 1.2% slower, kept; accepted by the owner |
+| [`11-polish:112-padded-text`](11-polish/112-padded-text.md) A label centered by its ink costs no element of its own | done: `ui.paddedText`; every command of the tour's 14 screens where it was, to the bit; accepted by the owner |
+| [`11-polish:113-compact-terminal-text`](11-polish/113-compact-terminal-text.md) Body text takes one row in a terminal | done: a line of body text takes one row in every design; accepted by the owner |
 
 ## 12-font-system: The font system
 
@@ -386,6 +388,13 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:114-unchecked-in-audit`](16-defects/114-unchecked-in-audit.md) A color marked unchecked is listed, not failed | done: `zui_design.auditListing` lists text and focus rings in or over a marked color with its reason and contrast, in the element the caller names, and fails none; the same color elsewhere still fails |
 | [`16-defects:117-inspections-sweep-flake`](16-defects/117-inspections-sweep-flake.md) The tour's placement sweep passes every time | done: photos landed between the two frames compared; the harness waits for every decode; 57 of 57 runs passed with every core busy, where 12 of 70 had failed |
 | [`16-defects:101-scrollbar-look`](16-defects/101-scrollbar-look.md) A scrollbar as wide as its thumb | done: the thumb alone is drawn, over a strip that always takes the pointer and no space, and a finger's turns into a handle; what becomes of a control beneath it is `11-polish:116-controls-under-scrollbar` |
+| [`16-defects:98-steady-corners`](16-defects/98-steady-corners.md) A part's corners hold still while its children change | done: a part's declared radius is the one that holds, by a mark its look sets; no instruction more in any scene counted; accepted by the owner |
+| [`16-defects:99-first-frame-placement`](16-defects/99-first-frame-placement.md) An overlay opens where it will stay | done: `Floating.beside`: the layout chooses an overlay's side in the frame it opens; up to 0.08% more instructions with overlays open, none without; accepted by the owner |
+| [`16-defects:100-last-frame-sizes`](16-defects/100-last-frame-sizes.md) Nothing on a fresh screen moves a frame late | done: `ui.padWhenOverflowing` and `ui.keepAsWideAs`, and marks placed by shares; a chart and a toolbar still settle in their second frame; accepted by the owner |
+| [`16-defects:102-scroll-areas`](16-defects/102-scroll-areas.md) Everything can be reached in a narrow window, by a fitting scrollbar | done: every pane of the tour has a bar on each axis it scrolls; a sweep at 480, 640 and 800 units wide finds everything within reach; accepted by the owner |
+| [`16-defects:103-uncheck-transition`](16-defects/103-uncheck-transition.md) A toggle turns off as smoothly as it turns on | done: the checkbox, chip, radio option and switch animate one value both ways; accepted by the owner |
+| [`16-defects:104-checkbox-check`](16-defects/104-checkbox-check.md) A checked box shows a check | done: the design's icon, a drawn path without the icon font, and "✓" where paths are not drawn; accepted by the owner |
+| [`16-defects:115-today-number-centering`](16-defects/115-today-number-centering.md) Today's number is in the middle of its day | done: today's number is centered in the whole day, and the audit finds a label larger than the box that centers it; accepted by the owner |
 
 ## 17-draw: Drawing
 

@@ -41,27 +41,28 @@ statement's own toggle is a call site.
 - [x] with reduced motion `all`, or the motion style `none`, each lands
   in one frame
 - [x] an idle control asks for no frame
-- [ ] the owner's look
+- [x] the owner's look
 
 **Waits for** nothing.
 
 **Spec.** §19.2, §19.9.
 
-**Status.** Built; the owner's look remains. The checkbox, the chip, the
-radio option and the switch each animate one value from 0 to 1 both ways
-(`blendedStyle` in `zui_widgets`): `motion.check` for the first three,
-the thumb's spring for the switch. The mark, check or dot is declared
-while the value is above 0, and the fill, border (its width too, for the
-radio's ring) and, for the chip, the text color mix by it between the
-two styles of the state the control is in, so hover and focus answer at
-once; a style is returned as it is at 0 and at 1, so a resting control
-draws exactly its designed colors. The radio's circle gained
-`motion.check` in the skin. The dues statement's own switch springs its
-thumb and mixes its track and thumb colors through `zui.motion.spring`
-and `tokens.motion.toggle`. SPEC.md §19.2 says both ways; §19.9 did not
-name the toggles. Tests in `inputs_tests.zig` find each control partway
-after it turns off and at rest after, land in one frame under reduced
-motion (the checkbox and the switch also under the motion style `none`),
-and find `nextFrame` at `.on_event` once settled. The old checkbox
-test's instant removal now asserts the shrinking; the toggle test finds
-the thumb by size, not color, since its color mixes.
+**Status.** Done: built, and accepted by the owner on 2026-12-27. The
+checkbox, the chip, the radio option and the switch each animate one
+value from 0 to 1 both ways (`blendedStyle` in `zui_widgets`):
+`motion.check` for the first three, the thumb's spring for the switch.
+The mark, check or dot is declared while the value is above 0, and the
+fill, border (its width too, for the radio's ring) and, for the chip,
+the text color mix by it between the two styles of the state the control
+is in, so hover and focus answer at once; a style is returned as it is
+at 0 and at 1, so a resting control draws exactly its designed colors.
+The radio's circle gained `motion.check` in the skin. The dues
+statement's own switch springs its thumb and mixes its track and thumb
+colors through `zui.motion.spring` and `tokens.motion.toggle`. SPEC.md
+§19.2 says both ways; §19.9 did not name the toggles. Tests in
+`inputs_tests.zig` find each control partway after it turns off and at
+rest after, land in one frame under reduced motion (the checkbox and the
+switch also under the motion style `none`), and find `nextFrame` at
+`.on_event` once settled. The old checkbox test's instant removal now
+asserts the shrinking; the toggle test finds the thumb by size, not
+color, since its color mixes.

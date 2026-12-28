@@ -71,10 +71,9 @@ same day, and `16-defects:94-silent-input-queries`, from open decision 1
 the same day, are not started; and `16-defects:98-steady-corners` to
 `16-defects:113-blank-window-at-launch`, added on 2026-12-23 from the
 owner's second review of the tour, are not started; and
-`16-defects:115-today-number-centering`, from the owner's review of the
-calendar, `16-defects:116-ci-job-headroom` and
-`16-defects:117-inspections-sweep-flake`, added on 2026-12-27, are not
-started.
+`16-defects:115-today-number-centering` to
+`16-defects:119-table-columns-line-up`, added on 2026-12-27. The table
+below holds what remains of them.
 
 Each item's Grounding is the audit's, at `dbdf313`; the session that
 takes an item confirms it, as CLAUDE.md says, and researches, plans and
@@ -87,12 +86,6 @@ slices it then.
 | `16-defects:20-pipeline-in-stages` A pipeline that runs each check once, at the stage that can catch it | waiting on CI: every package of `PIPELINE-AUDIT-2026-11-29-c93dd25.md` landed; §7's first runs to read |
 | `16-defects:30-windows-runner-exit` core's test runner exits on Windows in ReleaseFast | in progress: a hang of `zui_app` reproduced on Windows, its stacks taken and fixed; three full-matrix runs to pass |
 | `16-defects:43-small-packages-time` The small packages' CI job fits its ten minutes cold | waiting on CI: the first run of a UTC day, whose cold cache must leave `themes: tests and checks` and the small packages' job under 10 minutes |
-| `16-defects:98-steady-corners` A part's corners hold still while its children change | waiting on the owner: built; the look at menus, dropdown lists and cards as the pointer and the selection move |
-| `16-defects:99-first-frame-placement` An overlay opens where it will stay | waiting on the owner: built; the look at menus, popovers, dropdowns, tooltips and a chart's tooltip as they open |
-| `16-defects:100-last-frame-sizes` Nothing on a fresh screen moves a frame late | waiting on the owner: built; the look at the tour, moving between screens |
-| `16-defects:102-scroll-areas` Everything can be reached in a narrow window, by a fitting scrollbar | waiting on the owner: built; the look at each place in the item's table, in a narrow window |
-| `16-defects:103-uncheck-transition` A toggle turns off as smoothly as it turns on | waiting on the owner: built; the look at the checkbox, chip, radio option and switch turning off, in the review or the tour |
-| `16-defects:104-checkbox-check` A checked box shows a check | waiting on the owner: built; the look at the checkbox's check in the review |
 | `16-defects:105-manifests-table` The manifests' table sorts by what it shows, and sits clear of the tree | not started |
 | `16-defects:106-photo-tile-corners` A photo's four corners and its rings are the same on every tile | not started |
 | `16-defects:107-time-columns-look` The time columns belong to their field | not started |
@@ -101,7 +94,6 @@ slices it then.
 | `16-defects:111-system-over-slider` System overrides a slider without moving it | not started |
 | `16-defects:112-color-picker-clipping` The color picker stays inside itself | not started |
 | `16-defects:113-blank-window-at-launch` An application's window opens with its content | not started; open decision 14, its first slice finds the cause and measures |
-| `16-defects:115-today-number-centering` Today's number is in the middle of its day | waiting on the owner: built; the look at the review's `today_*` previews at larger text |
-| `16-defects:116-ci-job-headroom` CI's jobs fit their ten minutes with room to spare | waiting on CI: a push and three full-matrix runs, each whole job under 480 s but for those "not acquired by Runner"; and in a second run, the Weston packages restored from the cache |
+| `16-defects:116-ci-job-headroom` CI's jobs fit their ten minutes with room to spare | waiting on CI: three full-matrix runs and the push's own, each whole job under 480 s but for those "not acquired by Runner"; and in a second run, the Weston packages restored from the cache |
 | `16-defects:118-label-overflow` A label fits the box that centers it | not started |
 | `16-defects:119-table-columns-line-up` A table's columns line up with its header | not started |

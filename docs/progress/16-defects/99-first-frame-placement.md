@@ -62,13 +62,13 @@ only the layout knows.
   change of direction
 - [x] no widget reads `rectOf` to place a floating panel
 - [x] `counts` within 2%, and frames with no floating element unchanged
-- [ ] the owner's look
+- [x] the owner's look
 
 **Waits for** nothing.
 
 **Spec.** §6.7, §7.3, §8.4, §19.2.
 
-**Status.** Built; the owner's look remains.
+**Status.** Done: built, and accepted by the owner on 2026-12-27.
 
 - `Floating.beside` (`zui.Beside`) holds the sides to try, the
   alignment, the gap, the margin, whether it may slide and, for a

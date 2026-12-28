@@ -73,13 +73,13 @@ Each screen has as many elements as before the pass, and takes 3% to 13%
 fewer instructions than at `03e8907d`. What is left of the pass's cost
 is finding where the ink is, and the padding itself.
 
-**Status.** Built: `ui.paddedText` declares a text with its own padding,
-`centeredText` and `textOnBaseline` use it, and `findMisplacements`
-reads it. Tests compare its lines with those of a text in a padded
-element at scales 1, 1.25, 1.5 and 2, among cells, mirrored, wrapped and
-cut. Every command of the tour's 14 screens at those four scales, in
-both directions, has the same bounds, to the bit, as at `03e8907d`, and
-`findMisplacements` finds nothing in any of them before or after. Of the
-review's 559 images, no button, chip or divider changed; the 49 that did
-show the new scrollbar, the checkbox's check and today's number, which
-other items changed. Remaining: the owner's look.
+**Status.** Done: built, and accepted by the owner on 2026-12-27.
+`ui.paddedText` declares a text with its own padding, `centeredText` and
+`textOnBaseline` use it, and `findMisplacements` reads it. Tests compare
+its lines with those of a text in a padded element at scales 1, 1.25,
+1.5 and 2, among cells, mirrored, wrapped and cut. Every command of the
+tour's 14 screens at those four scales, in both directions, has the same
+bounds, to the bit, as at `03e8907d`, and `findMisplacements` finds
+nothing in any of them before or after. Of the review's 559 images, no
+button, chip or divider changed; the 49 that did show the new scrollbar,
+the checkbox's check and today's number, which other items changed.

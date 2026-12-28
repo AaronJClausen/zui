@@ -56,15 +56,15 @@ is a control across its whole width runs beneath it.
   focusable element and text reachable by scrolling, and a bar on each
   axis that overflows
 - [x] no area scrolls without a bar, but where its call site says why
-- [ ] the owner's look at each place in the table
+- [x] the owner's look at each place in the table
 
 **Waits for** `16-defects:101-scrollbar-look`.
 
 **Spec.** §8.3, §19.2.
 
-**Status.** Built; the owner's look remains.
+**Status.** Done: built, and accepted by the owner on 2026-12-27.
 
-*Done.* `Shell.scrollPane` and `Shell.scrollingCard` (`kit.zig`) open a
+*Built.* `Shell.scrollPane` and `Shell.scrollingCard` (`kit.zig`) open a
 pane with a bar on each axis it scrolls, and every pane of the tour that
 had none is one; `openScrollingCard` and the Inspections grid's own
 track are gone. The window scrolls sideways when narrower than its bars.
@@ -90,9 +90,7 @@ than the window, whose height nothing scrolls.
 
 *Remains.*
 
-- The owner's look at each place in the table.
 - The times beneath a `timeline` reach about 5 units past its box; the
   Schedule pads its last row for them.
-- The room for a sideways strip is read from the last frame's
-  rectangles, so it comes a frame after the overflow
-  (`16-defects:100-last-frame-sizes`).
+- The room for a sideways strip came a frame after the overflow, until
+  `16-defects:100-last-frame-sizes` mended it.

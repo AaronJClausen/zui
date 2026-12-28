@@ -69,7 +69,7 @@ tour's screens do the same at their call sites.
 - [x] a tick's center is right in the first frame and in the frame of a
   width's change
 - [x] `counts` within 2%
-- [ ] the owner's look at the tour, moving between screens
+- [x] the owner's look at the tour, moving between screens
 
 **Waits for** `16-defects:99-first-frame-placement` and
 `11-polish:95-shared-column-track`.
@@ -126,13 +126,13 @@ which also fail when an exception is no longer needed:
   shown; and `preview.command_palette`, which opens with an empty query
   its preview then fills.
 
-**Status.** Built; the owner's look at the tour remains. The core gained
-`ui.padWhenOverflowing` and `ui.keepAsWideAs` (SPEC.md §8.1), whose
-frame is sized twice only when a followed length changes. A slider's
-ticks, a timeline's marks and the replay's approach stand by shares; the
-indicator of tabs and segments is as wide as its tab; the table, the
-code view, the tour's window, stage and telemetry log, and the
-dropdown's list follow sizes; a menu's icons share a width track.
+**Status.** Done: built, and accepted by the owner on 2026-12-27. The
+core gained `ui.padWhenOverflowing` and `ui.keepAsWideAs` (SPEC.md
+§8.1), whose frame is sized twice only when a followed length changes. A
+slider's ticks, a timeline's marks and the replay's approach stand by
+shares; the indicator of tabs and segments is as wide as its tab; the
+table, the code view, the tour's window, stage and telemetry log, and
+the dropdown's list follow sizes; a menu's icons share a width track.
 `counts` against `bf9ca9aa`: every scenario's instructions within 0.01%,
 but the two message lookups' `endFrame`, two instructions more in 758
 (0.26%). A chart and a toolbar drawn from their size in the first frame

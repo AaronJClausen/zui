@@ -82,15 +82,14 @@ scrolls away:
 - [x] the dashboard fits 180 by 56 cells again, and no screen is taller
   than before `16-defects:93-systemic-snapping`
 - [x] every image of a grid of pixels is unchanged
-- [ ] the owner approves the tour's dumps and the test card's snapshots
+- [x] the owner approves the tour's dumps and the test card's snapshots
 
 **Waits for** nothing.
 
 **Spec.** §8.2, §9, §16.4.
 
-**Status.** Built; what remains is the owner's look at the tour's dumps
-and the test card's terminal snapshots. A line takes one row in every
-design, and no screen is taller than before
+**Status.** Done: built, and accepted by the owner on 2026-12-27. A line
+takes one row in every design, and no screen is taller than before
 `16-defects:93-systemic-snapping` (the table above).
 `core/src/tests/snapping.zig` holds the lines of a caption, a label,
 body, code and numeric text and a headline to a row among cells and to

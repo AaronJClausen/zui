@@ -36,13 +36,13 @@ a radio.
   in it, with the icon font and without
 - [x] the mark stays inside the box and centered within half a pixel at
   every density and text scale
-- [ ] the owner's look in the review
+- [x] the owner's look in the review
 
 **Waits for** `16-defects:103-uncheck-transition`.
 
 **Spec.** §18.2, §19.2.
 
-**Status.** Code and tests done; the owner's look remains.
+**Status.** Done: built, and accepted by the owner on 2026-12-27.
 
 `checkbox` now draws its mark through `checkMark`, in `on_accent`, faded
 by 03b's `grown` and scaled by it (a transform where the context draws
@@ -70,7 +70,3 @@ rectangle but the box, no `lowered` path and no missing icon, and the
 check inside and centered within half a unit of the box (the
 fixed-metrics test text measures "✓" as three letters, so that one is
 checked up and down only). SPEC.md §19.2 describes the mark.
-
-Remains: the owner's look in the review, where the share
-(`check_mark_inset_share`, `check_stroke_share`, `check_path_corners`)
-may be tuned.

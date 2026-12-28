@@ -64,25 +64,23 @@ their look, and no longer nest around items painted only in some state.
   radius equal with its corner child idle, hovered, pressed and focused
 - [x] the same holds over the tour's screens, each corner child hovered
 - [x] `counts` within 2% of the parent commit
-- [ ] the owner's look at menus, dropdown lists and cards
+- [x] the owner's look at menus, dropdown lists and cards
 
 **Waits for** nothing.
 
 **Spec.** §18.7.
 
-**Status.** The core's part is done: the rule, the mark and what
-`Tokens.look` marks, with tests of each state, of an application's own
-item and of every pairing of declarations. Under Callgrind all 245
-figures `counts` compares are the same as the parent commit's, +0.00%,
-such as 1,312,156 instructions for `endFrame` of 4,096 boxes and 57,033
-of the documents view. No core scenario nests corners, so that shows
-what a frame without them pays, nothing, and not what one with them
-does.
+**Status.** Done: built, and accepted by the owner on 2026-12-27. The
+core has the rule, the mark and what `Tokens.look` marks, with tests of
+each state, of an application's own item and of every pairing of
+declarations. Under Callgrind all 245 figures `counts` compares are the
+same as the parent commit's, +0.00%, such as 1,312,156 instructions for
+`endFrame` of 4,096 boxes and 57,033 of the documents view. No core
+scenario nests corners, so that shows what a frame without them pays,
+nothing, and not what one with them does.
 
 `bannerClose`, `toastAction`, `paletteResult` and `colorPlane` pass
 their look's mark on. A selected navigation row, tree row, day, month,
 year or palette result has its unselected part's mark, so moving the
 selection moves no corner either. The tour's berth rows, account button
 and dues toggle declare it themselves.
-
-What remains is the owner's look at menus, dropdown lists and cards.
