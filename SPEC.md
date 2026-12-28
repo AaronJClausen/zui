@@ -14652,3 +14652,9 @@ settled, and its outcome is recorded in `docs/roadmap/decisions.md`.
    form and where, and what it must write to leave them out (§18.10,
    §19.17). Settled by `11-polish:115-user-settings-button`
    (`docs/roadmap/decisions.md`, *Open*).
+
+10. **A control beneath a scrollbar.** What becomes of an interactive
+    element that lies under a scroll area's strip, which takes the
+    pointer whether or not it is drawn. Settled by
+    `11-polish:116-controls-under-scrollbar`
+    (`docs/roadmap/decisions.md`, *Open*).

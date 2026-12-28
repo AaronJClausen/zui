@@ -329,3 +329,12 @@ number is never reused. Each is planned with its first option. SPEC.md
   place; the least list; and how "offered" is proved beyond what the
   compiler can see. The line's words are chosen, and are in the item.
   Nothing is built until the owner chooses.
+
+- **20. A control beneath a scrollbar**
+  (`11-polish:116-controls-under-scrollbar`, SPEC.md §22). Raised by the
+  owner on 2026-12-27, who chose a scrollbar whose strip always takes
+  the pointer, drawn or not, and takes no space. To choose: what becomes
+  of a control beneath it. The owner's thoughts are a warning when the
+  application is compiled, or moving the control out of the way; the
+  item's research brings the others and what each costs. Until the owner
+  chooses, the strip wins.
