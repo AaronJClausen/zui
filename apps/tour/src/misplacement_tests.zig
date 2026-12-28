@@ -126,7 +126,6 @@ fn expectNoneOn(_: void, index: usize) !void {
         const found = try zui_testing.findMisplacements(testing.allocator, frames[0], frames[1], frames[0].semantics(), ink);
         defer testing.allocator.free(found);
         for (found) |misplacement| {
-            if (misplacement.kind == .overflow) continue;
             misplaced += 1;
             if (misplaced <= most_printed) std.debug.print("{t}, {any}, at {d}: {f}\n", .{ screen, setting, scale, misplacement });
         }

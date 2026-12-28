@@ -1304,7 +1304,7 @@ test "a lone text's own padding, uneven to center its ink, is judged by the ink"
     try placed.expectFound(FakeInk{ .left = 31, .top = 22 }, .{ .ink = 2 });
 }
 
-test "a label larger than the box that centers it is misplaced, in a box drawn or not, and one that narrows, scrolls or clips is not" {
+test "a lone label larger than the box that centers it lies in the middle, and one beside another part is misplaced" {
     const centered: @FieldType(zui.Layout, "child_alignment") = .{ .x = .center, .y = .center };
     const Scene = struct {
         fn day(ui: *Placed.Ui) void {
@@ -1341,6 +1341,15 @@ test "a label larger than the box that centers it is misplaced, in a box drawn o
             day(ui);
             Placed.openBox(ui, .of("ring"), .{ .sizing = Placed.fixed(40, 16), .child_alignment = centered });
             ui.paddedText("27", .{ .size = 20 }, .{ .top = 4, .bottom = 2 });
+            ui.close();
+            ui.close();
+        }
+
+        fn labelBesideAMark(ui: *Placed.Ui) void {
+            day(ui);
+            Placed.openBox(ui, .of("ring"), .{ .sizing = Placed.fixed(40, 16), .child_alignment = centered });
+            ui.text("27", .{ .size = 20 });
+            ui.box(.{ .layout = .{ .sizing = Placed.fixed(4, 4) } });
             ui.close();
             ui.close();
         }
@@ -1386,10 +1395,11 @@ test "a label larger than the box that centers it is misplaced, in a box drawn o
         }
     };
     const cases = .{
-        .{ Scene.drawnRing, zui_testing.MisplacementCounts{ .overflow = 1 } },
-        .{ Scene.undrawnRing, zui_testing.MisplacementCounts{ .overflow = 1 } },
-        .{ Scene.paddedLabel, zui_testing.MisplacementCounts{ .overflow = 1 } },
-        .{ Scene.labelWithItsOwnPadding, zui_testing.MisplacementCounts{ .overflow = 1 } },
+        .{ Scene.drawnRing, zui_testing.MisplacementCounts{} },
+        .{ Scene.undrawnRing, zui_testing.MisplacementCounts{} },
+        .{ Scene.paddedLabel, zui_testing.MisplacementCounts{} },
+        .{ Scene.labelWithItsOwnPadding, zui_testing.MisplacementCounts{} },
+        .{ Scene.labelBesideAMark, zui_testing.MisplacementCounts{ .overflow = 1 } },
         .{ Scene.roomyForItsPadding, zui_testing.MisplacementCounts{} },
         .{ Scene.roomy, zui_testing.MisplacementCounts{} },
         .{ Scene.narrowing, zui_testing.MisplacementCounts{} },
@@ -1402,6 +1412,24 @@ test "a label larger than the box that centers it is misplaced, in a box drawn o
         defer placed.deinit();
         try placed.expectFound(LineBoxInk{}, case[1]);
     }
+}
+
+test "an overflowing label drawn off the middle of its box is misplaced past the odd pixel" {
+    const Scene = struct {
+        fn declare(ui: *Placed.Ui) void {
+            Placed.openBox(ui, .of("ring"), .{ .sizing = Placed.fixed(40, 16), .child_alignment = .{ .x = .center, .y = .center } });
+            ui.text("27", .{ .size = 20 });
+            ui.close();
+        }
+    };
+    var placed: Placed = undefined;
+    try placed.init(Scene.declare);
+    defer placed.deinit();
+    try placed.expectFound(LineBoxInk{}, .{});
+    for (@constCast(placed.frame).render_commands[0..placed.frame.command_count]) |*command| {
+        if (command.payload == .text) command.bounds.y += 2 / placed.scale[1];
+    }
+    try placed.expectFound(LineBoxInk{}, .{ .ink = 1, .centering = 1 });
 }
 
 const LateUi = zui.Context(.{ .limits = .{ .max_elements = 32 } });

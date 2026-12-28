@@ -242,6 +242,60 @@ test "a sweep names the invariant a frame breaks and where" {
     );
 }
 
+const Overflowing = struct {
+    const box: zui.Id = .of("box");
+
+    alignment: zui.Alignment = .center,
+    clip: @FieldType(zui.Element, "clip") = .none,
+    siblings: u32 = 0,
+    mirrored: zui.Mirrored = .no,
+
+    /// The sweep of a frame whose label is `moved` device pixels off where the
+    /// layout put it, on each axis.
+    fn sweep(overflowing: Overflowing, scale: f32, moved: [2]f32) !?zui.SweepFailure {
+        var text_contract: support.FixedMetricsText = .{};
+        var ui: UnsweptUi = try .init(std.testing.allocator, std.testing.io, &text_contract);
+        defer ui.deinit(std.testing.allocator);
+        ui.beginFrame(&.{ .params = .{ .now = .zero, .viewport = .{ 800, 600 }, .scale = @splat(scale) } });
+        ui.open(.{ .id = box, .clip = overflowing.clip, .layout = .{
+            .sizing = support.fixedSizing(20, 12),
+            .mirrored = overflowing.mirrored,
+            .child_alignment = .{ .x = overflowing.alignment, .y = overflowing.alignment },
+        } });
+        ui.text("Berth", .{ .size = 20 });
+        for (0..overflowing.siblings) |_| ui.box(.{});
+        ui.close();
+        const frame = ui.endFrame();
+        defer ui.release(frame);
+        const label = frame.lookup(box.hash).? + 1;
+        for (&@constCast(frame).position[label], moved) |*position, pixels| position.* += pixels / scale;
+        return frame.sweep();
+    }
+
+    fn expectBroken(overflowing: Overflowing, scale: f32, moved: [2]f32) !void {
+        const failure = try overflowing.sweep(scale, moved) orelse return error.NothingBroken;
+        try std.testing.expectEqual(.outside_content_box, failure.invariant);
+    }
+};
+
+test "a label centered over a box it overflows keeps the invariants, and one moved off the middle breaks them" {
+    for ([_]f32{ 1, 1.25, 1.5, 2 }) |scale| for ([_]zui.Mirrored{ .no, .yes }) |mirrored| {
+        errdefer std.debug.print("at {d}, mirrored: {t}\n", .{ scale, mirrored });
+        const centered: Overflowing = .{ .mirrored = mirrored };
+        try std.testing.expectEqual(null, try centered.sweep(scale, .{ 0, 0 }));
+        for ([_][2]f32{ .{ 2, 0 }, .{ -2, 0 }, .{ 0, 2 }, .{ 0, -2 } }) |moved| try centered.expectBroken(scale, moved);
+    };
+}
+
+test "only a label alone in a box that centers it and does not cut it may start before the box" {
+    const cases = [_]Overflowing{ .{ .alignment = .start }, .{ .alignment = .end }, .{ .clip = .both }, .{ .siblings = 1 } };
+    for (cases) |case| {
+        errdefer std.debug.print("{any}\n", .{case});
+        try std.testing.expectEqual(null, try case.sweep(1, .{ 0, 0 }));
+        try case.expectBroken(1, .{ 0, -4 });
+    }
+}
+
 test "a random tree in a right-to-left environment is the left-to-right one reflected" {
     var harness: support.Harness = .{};
     try harness.init();

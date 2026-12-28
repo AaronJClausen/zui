@@ -224,7 +224,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             const bar_room = self.widgets.scrollbarRoom(ui);
             ui.padWhenOverflowing(body_id, .y, bar_room);
             ui.padWhenOverflowing(columns_id, .x, bar_room);
-            if (options.line_numbers) self.codeGutter(ui, visible);
+            if (options.line_numbers) self.codeGutter(ui, visible, options);
             ui.open(.{ .id = columns_id, .scroll = .{ .horizontal = true, .vertical = false }, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
             const lines_id = id.child("lines");
             ui.open(.{ .id = lines_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
@@ -317,7 +317,16 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             return moved;
         }
 
-        fn codeGutter(self: Self, ui: *Ui, visible: zui_widgets.VisibleRows) void {
+        /// A level's tag is drawn as tall as its padded line. Where that is
+        /// taller than the row, the tag starts at the row's top, and so must
+        /// every line and number to stand on one baseline with it.
+        fn rowAlignment(self: Self, ui: *Ui, options: CodeViewOptions, row_height: f32) zui.Alignment {
+            if (options.level == null) return .center;
+            const line_text = self.widgets.style(ui, .code_view_line, .idle).text;
+            return if (zui_widgets.heightOnBaseline(ui, line_text, line_text) > row_height) .start else .center;
+        }
+
+        fn codeGutter(self: Self, ui: *Ui, visible: zui_widgets.VisibleRows, options: CodeViewOptions) void {
             const gutter = self.widgets.style(ui, .code_view_gutter, .idle);
             const number_style = singleLine(gutter.text);
             const line_style = self.widgets.style(ui, .code_view_line, .idle).text;
@@ -331,7 +340,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
             visible.spaceBefore(ui);
             for (visible.first..visible.last) |index| {
                 var number_buffer: [number_capacity]u8 = undefined;
-                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(visible.row_height) }, .child_alignment = .{ .x = .end, .y = .center } } });
+                ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(visible.row_height) }, .child_alignment = .{ .x = .end, .y = self.rowAlignment(ui, options, visible.row_height) } } });
                 textOnBaseline(ui, std.fmt.bufPrint(&number_buffer, "{d}", .{index + 1}) catch "", number_style, line_style);
                 ui.close();
             }
@@ -348,7 +357,7 @@ pub fn Views(comptime UiType: type, comptime Skin: type) type {
                 .id = id.indexedChild("line", index),
                 .semantics = .{ .role = .label, .label = content, .state = .{ .selected = highlighted } },
                 .decoration = .{ .background = background },
-                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(line_height) }, .child_gap = look.gap, .child_alignment = .{ .y = .center } },
+                .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(line_height) }, .child_gap = look.gap, .child_alignment = .{ .y = self.rowAlignment(ui, options, line_height) } },
             });
             if (options.level) |levelOf| if (levelOf(index, content)) |level| {
                 const tag = self.widgets.style(ui, levelPart(level), .idle);

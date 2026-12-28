@@ -24,8 +24,8 @@ pub const MisplacementKind = enum {
     label_edge,
     /// A control lies off the middle of its taller neighbor in a row.
     row_middle,
-    /// A lone label is longer than the room of the box that centers it, so it
-    /// starts where the room does and lies off the middle.
+    /// A lone label is longer than the room of the box that centers it, and
+    /// does not reach as far past one end of the room as past the other.
     overflow,
 };
 
@@ -522,18 +522,16 @@ fn Survey(comptime FramePointer: type, comptime InkFinder: type) type {
             const box = self.placedEdges(parent, axis);
             const before = content[0] - box[0] - padding[0];
             const after = box[1] - content[1] - padding[1];
-            if (!isSame(before, after)) {
-                const is_label_overflowing = centers and self.isLabelOverflowing(single, parent, axis, content, before + after);
-                return if (is_label_overflowing) .{ .box = parent, .kind = .overflow } else null;
-            }
+            const is_label_overflowing = centers and self.isLabelOverflowing(single, parent, axis, content, before + after);
+            if (is_label_overflowing) return .{ .box = parent, .kind = if (isSame(before, after)) .centering else .overflow, .is_uneven = is_uneven };
+            if (!isSame(before, after)) return null;
             if (isSame(before, 0)) return .{ .box = parent, .kind = .inset, .is_uneven = is_uneven };
             const is_text_alone = if (single) |element| self.frame.kindOf(element) == .text and (element == parent or !self.isPaddedText(element)) else false;
             const is_centered = centers or is_text_alone;
             return if (is_centered and before > 0) .{ .box = parent, .kind = .centering, .is_uneven = is_uneven } else null;
         }
 
-        /// A lone label longer than the room its parent gives it, which cannot
-        /// be centered there. Text that narrows to an ellipsis, scrolls or is
+        /// A lone label longer than the room its parent gives it. Text that narrows to an ellipsis, scrolls or is
         /// clipped overflows on purpose.
         fn isLabelOverflowing(self: *const Self, single: ?Index, parent: Index, axis: zui.Axis, content: [2]f32, room_left: f32) bool {
             const element = single orelse return false;

@@ -150,6 +150,54 @@ test "every control holds its line of text, centered, at every spacing, text sca
     };
 }
 
+const RegularHeights = struct {
+    small: f32,
+    medium: f32,
+    large: f32,
+    segment: f32,
+    link: f32 = 24,
+
+    fn of(heights: RegularHeights, control: LabeledControl) f32 {
+        const ids = Controls.ids;
+        const is = struct {
+            fn oneOf(id: zui.Id, listed: []const zui.Id) bool {
+                for (listed) |other| if (id.hash == other.hash) return true;
+                return false;
+            }
+        };
+        if (is.oneOf(control.id, &.{ids.large_button})) return heights.large;
+        if (is.oneOf(control.id, &.{ids.link})) return heights.link;
+        if (is.oneOf(control.id, &.{ ids.segmented.indexedChild("segment", 0), ids.pills.indexedChild("tab", 0) })) return heights.segment;
+        if (is.oneOf(control.id, &.{ ids.small_button, ids.checkbox, ids.radio.indexedChild("option", 0), ids.toggle, ids.path.indexedChild("crumb", 0), ids.chip })) return heights.small;
+        return heights.medium;
+    }
+};
+
+test "no control is taller at regular text than the height its spacing gives it" {
+    const at_each_spacing: std.EnumArray(zui.design.Spacing, RegularHeights) = .init(.{
+        .compact = .{ .small = 24, .medium = 28, .large = 36, .segment = 26 },
+        .snug = .{ .small = 26, .medium = 32, .large = 40, .segment = 30 },
+        .comfortable = .{ .small = 28, .medium = 36, .large = 44, .segment = 34 },
+        .airy = .{ .small = 30, .medium = 40, .large = 48, .segment = 38 },
+        .roomy = .{ .small = 32, .medium = 44, .large = 52, .segment = 40 },
+    });
+    for (std.enums.values(zui.design.Spacing)) |spacing| {
+        var tokens: Tokens = .{};
+        _ = zui_design.resolve(zui_design.default, .{ .factors = spacedAt(spacing) }, &tokens);
+        var text: Text = .{};
+        var ui: Ui = try .init(testing.allocator, testing.io, &text);
+        defer ui.deinit(testing.allocator);
+        var driver: zui_testing.Driver(Ui) = .{ .ui = &ui, .viewport = .{ 1280, 3000 } };
+        var controls: Controls = undefined;
+        controls.init(&tokens);
+        const frame = try driver.frame(&controls, Controls.declare, &.{});
+        for (closed_controls) |control| {
+            errdefer std.debug.print("\"{s}\" at {t} spacing\n", .{ control.text, spacing });
+            try testing.expectEqual(at_each_spacing.get(spacing).of(control), frame.rectOf(control.id).?.height);
+        }
+    }
+}
+
 test "a check box, a switch, a badge and a scroll thumb keep their size at large text" {
     const marks = [_]zui_widgets.Part{ .checkbox_box, .checkbox_mark, .radio_circle, .toggle_track, .toggle_thumb, .badge, .scroll_thumb };
     for (std.enums.values(zui.design.Spacing)) |spacing| {

@@ -2358,7 +2358,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
         fn stepperButton(self: Self, ui: *Ui, button_id: zui.Id, icon: zui.design.Icon, label: []const u8) void {
             const state = ui.widgetState(button_id);
             const look = self.widgets.style(ui, zui_widgets.IconButtonVariant.tertiary.part(), state);
-            const side = self.widgets.style(ui, .time_segment, .idle).size[1];
+            const sign = self.widgets.style(ui, .dropdown_indicator, state);
+            const side = @max(self.widgets.style(ui, .time_segment, .idle).size[1], sign.text.line_height);
             ui.open(.{
                 .id = button_id,
                 .interactive = true,
@@ -2367,7 +2368,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .decoration = decorationOf(Ui, look, false),
                 .layout = .{ .sizing = .{ .width = .fixed(side), .height = .fixed(side) }, .child_alignment = .{ .x = .center, .y = .center } },
             });
-            self.widgets.icon(ui, icon, self.widgets.style(ui, .dropdown_indicator, state));
+            self.widgets.icon(ui, icon, sign);
             ui.close();
         }
 

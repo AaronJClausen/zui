@@ -1593,6 +1593,11 @@ inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui
     if (along_alignment != .start) {
         if (placing.grid != .rounded) noteHiddenFraction(frame, steps[along], free_along);
         start[along] += if (placing.grid == .rounded) steps[along].beforeRounded(free_along, along_alignment) else steps[along].before(free_along, along_alignment);
+        if (free_along < 0 and frame.child_counts[parent].in_flow == 1) {
+            @branchHint(.unlikely);
+            var only_child = FlowChildren(Ui).init(frame, parent);
+            start[along] -= @call(.never_inline, splitLabelOverflow, .{ Ui, frame, parent, only_child.next().?, flow_axis, free_along, placing.grid });
+        }
     }
 
     const reversed = placing.may_mirror and frame.flags[parent].reversed;
@@ -1616,10 +1621,14 @@ inline fn placeChildren(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: Ui
             const free_across = across_space - size[across];
             var placed = start;
             if (!starts_across) placed[across] += if (placing.grid == .rounded) steps[across].beforeRounded(free_across, across_alignment) else steps[across].before(free_across, across_alignment);
+            if (!starts_across and placing.grid != .rounded and free_across < 0) {
+                @branchHint(.unlikely);
+                placed[across] -= @call(.never_inline, splitLabelOverflow, .{ Ui, frame, parent, child, across_axis, free_across, placing.grid });
+            }
             if (placing.grid == .rounded) {
                 if (free_across * steps[across].per_unit < -0.5) {
                     @branchHint(.unlikely);
-                    placed[across] -= @call(.never_inline, splitRoundedOverflow, .{ Ui, frame, parent, child, across_axis, free_across });
+                    placed[across] -= @call(.never_inline, if (starts_across) splitRoundedOverflow else splitOverflow, .{ Ui, frame, parent, child, across_axis, free_across });
                 } else if (!starts_across and across_alignment == .center and steps[across].isOdd(free_across)) {
                     setHalfAStepEarlyAlong(Ui, frame, child, across_axis);
                 }
@@ -1658,6 +1667,42 @@ inline fn setHalfAStepEarlyAlong(comptime Ui: type, frame: *Ui.Frame, element: U
     if (axis == .x) frame.flags[element].half_a_step_early_x = true else frame.flags[element].half_a_step_early_y = true;
 }
 
+/// How far before the start of its space a child longer than it begins.
+fn splitOverflow(comptime Ui: type, frame: *Ui.Frame, parent: Ui.Index, child: Ui.Index, comptime axis: Axis, free: f32) f32 {
+    if (centersOverflowingLabel(Ui, frame, parent, child, axis)) return splitLabelOverflow(Ui, frame, parent, child, axis, free, .rounded);
+    return splitRoundedOverflow(Ui, frame, parent, child, axis, free);
+}
+
+/// Nothing for a child that is not centered over the space it overflows.
+fn splitLabelOverflow(comptime Ui: type, frame: *Ui.Frame, parent: Ui.Index, child: Ui.Index, comptime axis: Axis, free: f32, comptime grid: Grid) f32 {
+    if (!centersOverflowingLabel(Ui, frame, parent, child, axis)) return 0;
+    const steps: Steps = .of(frame, axis);
+    const centering: Centering = .middle(steps.count(free), false);
+    if (grid == .rounded and centering.is_half_a_step_early) setHalfAStepEarlyAlong(Ui, frame, child, axis);
+    return -centering.before / steps.per_unit;
+}
+
+/// Whether `child`, where it is longer than its space, stays in the middle of
+/// it: a label alone in its parent does, unless it is cut or scrolled, and so
+/// read from its start.
+pub fn centersOverflowingLabel(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index, child: Ui.Index, comptime axis: Axis) bool {
+    if (!Ui.has_text or frame.child_counts[parent].in_flow != 1 or wraps(Ui, frame, parent) or frame.layoutOf(parent).child_alignment.axis(axis) != .center) return false;
+    const flags = frame.flags[parent];
+    if (flags.scrolls(axis) or (if (axis == .x) flags.clip_x else flags.clip_y)) return false;
+    return isLabel(Ui, frame, child);
+}
+
+/// A text, or undrawn elements that each hold only one.
+fn isLabel(comptime Ui: type, frame: *const Ui.Frame, element: Ui.Index) bool {
+    var inner = element;
+    while (frame.kindOf(inner) != .text) {
+        if (frame.kindOf(inner) != .none or frame.decorationOf(inner) != null or frame.child_counts[inner].in_flow != 1) return false;
+        var only_child = FlowChildren(Ui).init(frame, inner);
+        inner = only_child.next().?;
+    }
+    return true;
+}
+
 /// How far before the start of its space a child begins. A fixed length and
 /// equal padding, rounded apart, can be a step longer than the fixed length
 /// they fill as declared.
@@ -1684,10 +1729,11 @@ const Centering = struct {
     }
 
     /// Fixed lengths rounded apart can overflow a space they fill as
-    /// declared; the overflow is then split like free space.
-    fn of(free: f32, alignment: style.Alignment, parent_is_half_a_step_early: bool, most_rounded_overflow: f32) Centering {
-        const is_rounded_overflow = free < 0 and free >= -most_rounded_overflow;
-        if (is_rounded_overflow or (alignment == .center and free >= 0)) return .middle(free, parent_is_half_a_step_early);
+    /// declared; an overflow of up to `most_split_overflow` is split like free
+    /// space.
+    fn of(free: f32, alignment: style.Alignment, parent_is_half_a_step_early: bool, most_split_overflow: f32) Centering {
+        const is_split_overflow = free < 0 and free >= -most_split_overflow;
+        if (is_split_overflow or (alignment == .center and free >= 0)) return .middle(free, parent_is_half_a_step_early);
         return .{ .before = if (alignment == .end) larger(0, free) else 0, .is_half_a_step_early = parent_is_half_a_step_early and free == 0 };
     }
 };
@@ -1726,8 +1772,16 @@ fn placeChildrenMakingUp(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: U
     const splits_overflow: [2]bool = .{ is_padded_alike[0] and !flags.scroll_x, is_padded_alike[1] and !flags.scroll_y };
 
     const free_along = steps[along].count(parent_size[along] - frame.content_size[parent][along]);
-    const most_rounded_along: f32 = if (free_along < 0 and splits_overflow[along] and everyChildIsFixed(Ui, frame, parent, flow_axis)) mostRoundedOverflow(flow_count) else 0;
-    const centering_along: Centering = .of(free_along, parent_layout.child_alignment.axis(flow_axis), parent_is_early[along] and is_padded_alike[along], most_rounded_along);
+    var only_child = FlowChildren(Ui).init(frame, parent);
+    const most_split_along: f32 = if (free_along >= 0)
+        0
+    else if (flow_count == 1 and centersOverflowingLabel(Ui, frame, parent, only_child.next().?, flow_axis))
+        std.math.inf(f32)
+    else if (splits_overflow[along] and everyChildIsFixed(Ui, frame, parent, flow_axis))
+        mostRoundedOverflow(flow_count)
+    else
+        0;
+    const centering_along: Centering = .of(free_along, parent_layout.child_alignment.axis(flow_axis), parent_is_early[along] and is_padded_alike[along], most_split_along);
     const is_early_along = flow_count == 1 and centering_along.is_half_a_step_early;
 
     var start: Pair = @as(Pair, frame.position[parent]) + Pair{ parent_layout.padding.left, parent_layout.padding.top } - @as(Pair, offset);
@@ -1751,8 +1805,13 @@ fn placeChildrenMakingUp(comptime Ui: type, ui: *Ui, frame: *Ui.Frame, parent: U
             var is_early_across = false;
             if (!starts_across or free_across < 0) {
                 @branchHint(if (starts_across) .unlikely else .none);
-                const most_rounded_across: f32 = if (splits_overflow[across] and frame.sizingOf(child, across_axis).rule == .fixed) 1 else 0;
-                const centering_across: Centering = .of(steps[across].count(free_across), across_alignment, is_parent_early_across, most_rounded_across);
+                const most_split_across: f32 = if (free_across < 0 and centersOverflowingLabel(Ui, frame, parent, child, across_axis))
+                    std.math.inf(f32)
+                else if (splits_overflow[across] and frame.sizingOf(child, across_axis).rule == .fixed)
+                    1
+                else
+                    0;
+                const centering_across: Centering = .of(steps[across].count(free_across), across_alignment, is_parent_early_across, most_split_across);
                 placed[across] += centering_across.before / steps[across].per_unit;
                 is_early_across = centering_across.is_half_a_step_early;
             }

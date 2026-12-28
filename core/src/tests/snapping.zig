@@ -327,6 +327,100 @@ test "content centered in a centered group leaves one odd pixel in all" {
     };
 }
 
+const LabelLength = enum { a_little_longer, much_longer };
+
+fn overflowingText(ui: *support.Ui, id: zui.Id, wrapped: bool, length: LabelLength) void {
+    const style: support.Ui.TextStyle = .{ .size = if (length == .much_longer) 31.4 else 21.4, .line_height = if (length == .much_longer) 31.4 else 21.4, .wrap = .none };
+    ui.open(.{ .id = id });
+    if (wrapped) ui.open(.{});
+    ui.text("Tug", style);
+    if (wrapped) ui.close();
+    ui.close();
+}
+
+test "a lone label longer than the box that centers it reaches as far past both its ends, the odd pixel after it" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    for (scales) |scale| for (std.enums.values(zui.Direction)) |direction| for (std.enums.values(LabelLength)) |length| for ([_]bool{ false, true }) |wrapped| {
+        for (0..offsets_per_step + 1) |offset| {
+            errdefer std.debug.print("at {d}, {t}, {t}, wrapped: {}, offset {d}\n", .{ scale, direction, length, wrapped, offset });
+            beginAt(ui, @splat(scale), originAt(scale, offset));
+            ui.open(.{ .id = .of("box"), .layout = .{ .direction = direction, .sizing = support.fixedSizing(26, 19), .padding = .all(1), .child_alignment = .{ .x = .center, .y = .center } } });
+            overflowingText(ui, .of("label"), wrapped, length);
+            ui.close();
+            const frame = try endAt(ui);
+            const box = try pixelsOf(frame, .of("box"), scale);
+            const label = try pixelsOf(frame, .of("label"), scale);
+            const free_across = @round((box.right - box.left) - (label.right - label.left));
+            const free_down = @round((box.bottom - box.top) - (label.bottom - label.top));
+            try testing.expect(free_across < 0 and free_down < 0);
+            const left = if (direction == .right_to_left) @ceil(free_across / 2) else @floor(free_across / 2);
+            try expectPixels(left, label.left - box.left);
+            try expectPixels(free_across - left, box.right - label.right);
+            try expectPixels(@floor(free_down / 2), label.top - box.top);
+            try expectPixels(@ceil(free_down / 2), box.bottom - label.bottom);
+        }
+    };
+}
+
+test "an overflowing label in a centered group leaves one odd pixel in all" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    for ([_]f32{ 1.25, 1.5 }) |scale| for ([_]f32{ 13, 14, 15 }) |group_side| for (std.enums.values(LabelLength)) |length| {
+        beginAt(ui, @splat(scale), .{ 0, 0 });
+        ui.open(.{ .id = .of("box"), .layout = .{ .sizing = support.fixedSizing(41, 41), .child_alignment = .{ .x = .center, .y = .center } } });
+        ui.open(.{ .layout = .{ .sizing = support.fixedSizing(group_side, group_side), .child_alignment = .{ .x = .center, .y = .center } } });
+        overflowingText(ui, .of("label"), false, length);
+        ui.close();
+        ui.close();
+        const frame = try endAt(ui);
+        const box = try pixelsOf(frame, .of("box"), scale);
+        const label = try pixelsOf(frame, .of("label"), scale);
+        const free_across = @round((box.right - box.left) - (label.right - label.left));
+        const free_down = @round((box.bottom - box.top) - (label.bottom - label.top));
+        try expectPixels(@floor(free_across / 2), label.left - box.left);
+        try expectPixels(@floor(free_down / 2), label.top - box.top);
+    };
+}
+
+test "what is longer than its space starts where the space does unless it is a lone label the box centers and shows whole" {
+    var harness: support.Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const ui = &harness.ui;
+    const Content = enum { box_beside_a_label, box, drawn_label, start_aligned, clipped, scrolled };
+    for (scales) |scale| for (std.enums.values(Content)) |content| {
+        errdefer std.debug.print("at {d}, {t}\n", .{ scale, content });
+        beginAt(ui, @splat(scale), .{ 0, 0 });
+        ui.open(.{
+            .id = .of("box"),
+            .clip = if (content == .clipped) .both else .none,
+            .scroll = if (content == .scrolled) .{ .horizontal = true, .vertical = true } else null,
+            .layout = .{ .sizing = support.fixedSizing(20, 10), .child_alignment = if (content == .start_aligned) .{} else .{ .x = .center, .y = .center } },
+        });
+        switch (content) {
+            .box => ui.box(.{ .id = .of("content"), .layout = support.fixedLayout(40, 30) }),
+            .drawn_label => {
+                ui.open(.{ .id = .of("content"), .decoration = .{ .background = .black } });
+                ui.text("Tug", .{ .size = 30, .wrap = .none });
+                ui.close();
+            },
+            else => overflowingText(ui, .of("content"), false, .much_longer),
+        }
+        if (content == .box_beside_a_label) ui.box(.{ .layout = support.fixedLayout(4, 4) });
+        ui.close();
+        const frame = try endAt(ui);
+        const box = try pixelsOf(frame, .of("box"), scale);
+        const placed = try pixelsOf(frame, .of("content"), scale);
+        try expectPixels(box.left, placed.left);
+        try expectPixels(box.top, placed.top);
+    };
+}
+
 test "a wrapping row's gap is whole columns between its children and whole rows between its lines" {
     var harness: support.Harness = .{};
     try harness.init();

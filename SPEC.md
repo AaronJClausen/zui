@@ -1744,6 +1744,13 @@ declared equal are drawn equal wherever they land:
 - **Rounding can fill a box past its end:** fixed children and padding
   that add up to a fixed box as declared may come out a step longer. An
   overflow that small is split before and after them, as free space is.
+- **A label stays in the middle of a box too small for it.** A text, or
+  undrawn elements that each hold only one, that is the only child of a
+  parent that centers it reaches as far past the space's end as past its
+  start, by any length, the odd step after it as with free space.
+  Anything else longer than its space starts where the space does: a
+  drawn box, a child among others, and what its parent scrolls or clips
+  on that axis, which is read from its start.
 - **Scrolled content** moves by whole steps: the offset is rounded where
   the content is placed, once for all of it, so rows keep their height
   and their gaps at every offset. The offset the state holds keeps its
@@ -7886,7 +7893,10 @@ pub const SpacingTable = struct {
   a switch, a badge and a scroll thumb do not grow by, so under a coarse
   pointer they draw at a fine pointer's size and are hit across the
   touch floor (§11.1). A calendar's day, a square, grows only to its
-  line and the pointer's target floor, so a week fits its popover.
+  line and the pointer's target floor, so a week fits its popover, and
+  so does a button that steps a time picker's segment. The space that
+  centers a line's ink is no part of its height here: where it does not
+  fit, the label reaches as far past both ends of its box (§8.2).
 
 ### 18.6 Typography
 
@@ -8273,31 +8283,31 @@ parser reads a former name.
   lists, which needs the frame declared a second time at a finer scale
   and the font system, and records each as a `misalignment`: a lone
   label or icon off the middle of its box by its ink, or too large for
-  the box that centers it, neighbors in a row on two baselines or two
-  middles, a column's labels that start apart, a part's insets that
-  differ where its style gives them equal, and parts whose gaps, sizes
-  or edges should agree, each allowed half a device pixel to either
-  side. Nor does it say what is focused, so a focus ring is a border in
-  the focus color. Each finding names its element, its check and the
-  value, into room the caller gives, the rest counted as dropped. An
-  image, a content stream or a material (§16.9) holds pixels the
-  commands do not, so each may declare `stands_for`, a `ColorRange` of
-  the darkest and the lightest color it shows (a material's is
-  `material_stands_for` in its decoration): text over it is measured
-  against each, and fails where either fails. Text and focus rings over
-  one that declares none, or over a custom command, are not measured and
-  not failed: `zui_design.auditListingUnmeasured` lists each in a second
-  room the caller gives, so that no finding is not taken for every
-  element measured. Nor does a frame say which colors were marked
-  `.unchecked`, so `AuditOptions.unchecked` names them, each
-  `UncheckedScope` a component's or a design's pins in one theme, with
-  the element they are drawn in: text and focus rings inside that
-  element, in one of its colors or directly over one, fail no contrast
-  check, and `zui_design.auditListing` lists each in a third room with
-  its reason and what it measured. The same color outside the element
-  still fails, and so does a marked color drawn translucent or faded,
-  whose drawn color is another. Inside the element, other text in the
-  same color or on the same surface is listed too, never silently
+  the box that centers it and further past one end than the other,
+  neighbors in a row on two baselines or two middles, a column's labels
+  that start apart, a part's insets that differ where its style gives
+  them equal, and parts whose gaps, sizes or edges should agree, each
+  allowed half a device pixel to either side. Nor does it say what is
+  focused, so a focus ring is a border in the focus color. Each finding
+  names its element, its check and the value, into room the caller
+  gives, the rest counted as dropped. An image, a content stream or a
+  material (§16.9) holds pixels the commands do not, so each may declare
+  `stands_for`, a `ColorRange` of the darkest and the lightest color it
+  shows (a material's is `material_stands_for` in its decoration): text
+  over it is measured against each, and fails where either fails. Text
+  and focus rings over one that declares none, or over a custom command,
+  are not measured and not failed: `zui_design.auditListingUnmeasured`
+  lists each in a second room the caller gives, so that no finding is
+  not taken for every element measured. Nor does a frame say which
+  colors were marked `.unchecked`, so `AuditOptions.unchecked` names
+  them, each `UncheckedScope` a component's or a design's pins in one
+  theme, with the element they are drawn in: text and focus rings inside
+  that element, in one of its colors or directly over one, fail no
+  contrast check, and `zui_design.auditListing` lists each in a third
+  room with its reason and what it measured. The same color outside the
+  element still fails, and so does a marked color drawn translucent or
+  faded, whose drawn color is another. Inside the element, other text in
+  the same color or on the same surface is listed too, never silently
   passed, so the caller names the smallest element that holds the marked
   ones.
 
@@ -15157,14 +15167,16 @@ provisional, and `33-adaptive:05-shell` measures them (§20.2).
 ### 20.1 Tests
 
 - **Invariants**, on every test frame: children in the flow start inside
-  their parent's content box, on each axis that does not scroll; grow
-  siblings proportional to weight except where clamped; overflow only
-  once every shrinkable child is at its minimum, and free space only
-  once every growing child is at its max; no negative or NaN size; child
-  lists that agree with the parent links and counts; commands in
-  nondecreasing layer order, with clips balanced in each layer. These
-  read only a `Frame`: `frame.sweep()` returns the first one broken, as
-  a `SweepFailure` naming the invariant and the element or command, and
+  their parent's content box, on each axis that does not scroll, but for
+  a lone label centered over a box it is longer than (§8.2), which
+  reaches as far past both ends to within a device step; grow siblings
+  proportional to weight except where clamped; overflow only once every
+  shrinkable child is at its minimum, and free space only once every
+  growing child is at its max; no negative or NaN size; child lists that
+  agree with the parent links and counts; commands in nondecreasing
+  layer order, with clips balanced in each layer. These read only a
+  `Frame`: `frame.sweep()` returns the first one broken, as a
+  `SweepFailure` naming the invariant and the element or command, and
   with `features.safety_sweeps` `endFrame` runs it in any build and
   panics on a failure, naming the frame. Tests turn it on, so every test
   frame is swept.

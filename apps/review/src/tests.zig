@@ -295,15 +295,59 @@ const MisplacementsAtEverySetting = struct {
 
     const most_printed = 24;
 
-    const with_overflowing_labels = [_][]const u8{ "Avatar", "AvatarStack", "Calendar", "TimePicker", "CodeView" };
-
-    fn mayOverflow(component: []const u8) bool {
-        const name = component[if (std.mem.lastIndexOfScalar(u8, component, '.')) |dot| dot + 1 else 0..];
-        for (with_overflowing_labels) |known| if (std.mem.eql(u8, name, known)) return true;
-        return false;
-    }
-
     const Examination = zui_review.Examination(AtEverySetting, zui_truetype.Text);
+
+    /// Every numbered line of a code view stands on its number's baseline.
+    const CodeBaselines = struct {
+        ink: zui_testing.GlyphInk(zui_glyphs),
+        scale: f32,
+        compared: usize = 0,
+        apart: usize = 0,
+
+        fn baselineOf(baselines: *const CodeBaselines, command: anytype) ?f32 {
+            const ink = baselines.ink.inkOf(command.bounds, command.payload.text, @splat(baselines.scale)) orelse return null;
+            return ink.baseline;
+        }
+
+        pub fn paint(baselines: *CodeBaselines, index: usize, frame: anytype) void {
+            for ([_]zui.Id{ .of("preview.log"), .of("preview.code") }) |view| for (0..32) |line| {
+                const row = frame.rectOf(view.indexedChild("line", line)) orelse continue;
+                var number_bytes: [4]u8 = undefined;
+                const number = std.fmt.bufPrint(&number_bytes, "{d}", .{line + 1}) catch unreachable;
+                var numbered: ?f32 = null;
+                var written: ?f32 = null;
+                for (frame.commands()) |command| {
+                    if (command.payload != .text or command.z != 0) continue;
+                    const middle = command.bounds.y + command.bounds.height / 2;
+                    if (middle < row.y or middle > row.y + row.height) continue;
+                    if (command.bounds.x >= row.x) written = baselines.baselineOf(command) orelse continue else if (std.mem.eql(u8, command.payload.text.content, number)) numbered = baselines.baselineOf(command);
+                }
+                const apart = (written orelse continue) - (numbered orelse continue);
+                baselines.compared += 1;
+                if (@abs(apart) < 0.5) continue;
+                baselines.apart += 1;
+                if (baselines.apart <= most_printed) std.debug.print("preview {d}, {any}, at {d}: line {d} is {d} pixels below its number\n", .{ AtEverySetting.permutation(index).preview, every_setting[index % every_setting.len], baselines.scale, line + 1, apart });
+            };
+        }
+    };
+
+    fn expectLinesOnTheirNumbers() !void {
+        const component = for (0..Catalogued.component_count) |component| {
+            if (std.mem.endsWith(u8, Catalogued.componentName(component), ".CodeView")) break component;
+        } else unreachable;
+        for (zui_testing.reference_scales) |scale| {
+            const examination = try testing.allocator.create(Examination);
+            defer testing.allocator.destroy(examination);
+            var finding_room: [16]zui_review.StoredFinding = undefined;
+            try examination.init(testing.allocator, io, &finding_room);
+            defer examination.deinit(testing.allocator);
+            examination.scale = scale;
+            var baselines: CodeBaselines = .{ .ink = .{ .fonts = examination.text.glyphFonts() }, .scale = scale };
+            examination.examineRange(zui_design.default, Catalogued.starts[component] * every_setting.len, Catalogued.starts[component + 1] * every_setting.len, &baselines);
+            try testing.expect(baselines.compared > 0);
+            try testing.expectEqual(0, baselines.apart);
+        }
+    }
 
     const Finder = struct {
         examination: *Examination,
@@ -322,7 +366,6 @@ const MisplacementsAtEverySetting = struct {
             defer testing.allocator.free(found);
             const component = Catalogued.componentName(Catalogued.componentOf(index / every_setting.len));
             for (found) |misplacement| {
-                if (misplacement.kind == .overflow and mayOverflow(component)) continue;
                 finder.found += 1;
                 if (finder.found <= most_printed) std.debug.print("{s} preview {d}, {any}, at {d}: {f}\n", .{ component, AtEverySetting.permutation(index).preview, every_setting[index % every_setting.len], finder.scale, misplacement });
             }
@@ -346,6 +389,10 @@ const MisplacementsAtEverySetting = struct {
         try testing.expectEqual(0, finder.found);
     }
 };
+
+test "a code view's lines, with a level's tag or without, stand on their numbers' baselines at every scale" {
+    try MisplacementsAtEverySetting.expectLinesOnTheirNumbers();
+}
 
 test "no component's parts designed equal or aligned are drawn a device pixel apart, at every spacing, text scale and direction and at scales 1 to 2" {
     try zui_testing.expectEach(io, MisplacementsAtEverySetting.checks, {}, MisplacementsAtEverySetting.expectNone);

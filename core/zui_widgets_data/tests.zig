@@ -3299,6 +3299,36 @@ test "a time picker of each mode follows the wheel and a drag on its hours and m
     }
 }
 
+test "a stepping time picker's buttons are 24 units at regular text and hold their sign's line at larger text" {
+    for ([_]f32{ 1, 1.25, 1.5, 2 }) |text_scale| {
+        errdefer std.debug.print("at a text scale of {d}\n", .{text_scale});
+        var scaled: zui.design.Tokens(SlidingUi, void) = .{};
+        _ = zui_design.resolve(zui_design.default, .{ .text_scale = text_scale }, &scaled);
+        const Scaled = struct {
+            time: Time = .{ .hour = 9, .minute = 45 },
+            picker: @TypeOf(sliding_data),
+
+            fn declare(app: *@This(), ui: *SlidingUi) void {
+                _ = app.picker.timePicker(ui, time_picker_id, &app.time, .{ .label = "Departs at", .mode = .steps });
+            }
+        };
+        var fixture: FixtureOf(SlidingUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const scaled_widgets: @TypeOf(sliding_widgets) = .{ .skin = .{ .tokens = &scaled } };
+        var app: Scaled = .{ .picker = zui_widgets_data.of(scaled_widgets) };
+        const frame = try fixture.driver.frame(&app, Scaled.declare, &.{});
+        const line_height = scaled_widgets.skin.zuiStyle(.dropdown_indicator, .idle, &.{}).text.line_height;
+        const field = frame.rectOf(time_picker_id).?;
+        inline for ([_][]const u8{ "hour", "minute" }) |segment| inline for ([_][]const u8{ "earlier", "later" }) |step| {
+            const button = frame.rectOf(time_picker_id.child(segment).child(step)).?;
+            try testing.expectEqual(button.width, button.height);
+            try testing.expect(button.height >= line_height and button.height <= field.height);
+            if (text_scale == 1) try testing.expectEqual(24, button.height);
+        };
+    }
+}
+
 test "a stepping time picker's buttons step each segment, and its segments still take keys" {
     var fixture: FixtureOf(SlidingUi) = .{};
     try fixture.init();

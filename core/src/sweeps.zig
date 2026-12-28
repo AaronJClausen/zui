@@ -22,7 +22,8 @@ pub const Invariant = enum {
     /// different shares of their weights.
     unequal_growth,
     /// A child in the flow starts outside its parent's content box, along an
-    /// axis that does not scroll.
+    /// axis that does not scroll, or a label centered over a box it is longer
+    /// than reaches further past one end than past the other.
     outside_content_box,
     /// A line of a wrapping row with more than one child is wider than the row.
     line_too_wide,
@@ -104,24 +105,25 @@ fn isReversed(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index) bool 
 /// An overflow of a few device steps, from rounding each length, is split on
 /// both sides, so a child may start that much before the box.
 fn startsInContentBox(comptime Ui: type, frame: *const Ui.Frame, parent: Ui.Index, child: Ui.Index) bool {
-    const parent_layout = frame.layoutOf(parent);
-    const flags = frame.flags[parent];
-    const position = frame.position[parent];
+    const padding = frame.layoutOf(parent).padding;
     const most_split_overflow = @as(f32, @floatFromInt(frame.child_counts[parent].in_flow / 4 + 1));
-    const room: [2]f32 = .{ most_split_overflow / frame.pixels_per_unit[0], most_split_overflow / frame.pixels_per_unit[1] };
-    if (!flags.scroll_x) {
-        if (isReversed(Ui, frame, parent)) {
-            const content_right = position[0] + frame.size[parent][0] - parent_layout.padding.left;
-            if (frame.position[child][0] + frame.size[child][0] > content_right + slack(content_right) + room[0]) return false;
-        } else {
-            const content_left = position[0] + parent_layout.padding.left;
-            if (frame.position[child][0] < content_left - slack(content_left) - room[0]) return false;
-        }
-    }
-    if (!flags.scroll_y) {
-        const content_top = position[1] + parent_layout.padding.top;
-        if (frame.position[child][1] < content_top - slack(content_top) - room[1]) return false;
-    }
+    inline for ([_]Axis{ .x, .y }) |axis| if (!frame.flags[parent].scrolls(axis)) {
+        const a = @intFromEnum(axis);
+        const step = 1 / frame.pixels_per_unit[a];
+        const start = frame.position[parent][a];
+        const end = start + frame.size[parent][a];
+        const child_start = frame.position[child][a];
+        const child_end = child_start + frame.size[child][a];
+        const is_reversed = axis == .x and isReversed(Ui, frame, parent);
+        const content_start = if (is_reversed) end - padding.left else start + if (axis == .x) padding.left else padding.top;
+        const before = if (is_reversed) content_start - child_end else child_start - content_start;
+        const room_left = end - start - padding.total(axis) - (child_end - child_start);
+        const tolerance = slack(content_start);
+        if (room_left < -tolerance and layout.centersOverflowingLabel(Ui, frame, parent, child, axis)) {
+            const after = room_left - before;
+            if (@abs(after - before) > step + tolerance) return false;
+        } else if (before < -tolerance - most_split_overflow * step) return false;
+    };
     return true;
 }
 
