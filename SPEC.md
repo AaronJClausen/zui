@@ -2311,6 +2311,8 @@ pub fn custom(self: *Self, data: config.CustomData, element: Element) void      
 pub fn stream(self: *Self, stream: Stream, element: Element) void                     // stream_paths not empty (§16.9.2)
 pub fn wrapChildren(self: *Self) void                    // the open row wraps (§8.1); features.flex_wrap
 pub fn shareWidth(self: *Self, track: Id, width: TrackWidth) void   // the open element joins a width track (§8.1)
+pub fn padWhenOverflowing(self: *Self, view: Id, axis: Axis, padding: f32) void   // the open element keeps clear of view's bar (§8.1)
+pub fn keepAsWideAs(self: *Self, target: Id) void        // the open element is at least as wide as target (§8.1)
 
 pub const TrackWidth = enum { shared, own, own_uncounted };   // the track's width; its own, counted by the track or not
 
@@ -9520,6 +9522,14 @@ changed from its default.
   `GlyphInk(zui_glyphs)`, adds each lone text whose ink a whole pixel's
   move would center better in its box, the labels of a row on two
   baselines, and those of a column that start less than an indent apart.
+- **`findLateMoves(gpa, first, later)`** lists each element of a screen
+  that a later frame shows, drops, moves or resizes against the frame
+  the screen opened in, measured from what holds it, both drawn at one
+  instant with motion reduced. A test lets a part by with a
+  `LateMoveException`, which says why; `scrollbar_exceptions` are those
+  of every scroll area. The tour's screens and the review's components
+  are held to it, and their tests fail when an exception is no longer
+  needed.
 - **Conformance suites**, which every implementation runs in CI. Each
   takes a harness that does what only the implementation can: make a
   drawing target and read it back, make the OS report an event, or

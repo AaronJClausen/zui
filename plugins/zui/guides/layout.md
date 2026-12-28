@@ -12,6 +12,8 @@ Every element is a row or a column. `.direction`, `.sizing`, `.padding`,
 | `.fitPreferring(240)` | at least 240 while the room allows, shrinking to its content's minimum |
 | `.{ .rule = .grow, .amount = 1, .max = 480 }` | grows up to a limit |
 | `ui.shareWidth(.of("form.labels"), .shared)` after `open` | as wide as the widest element naming that id, in any row, from the first frame |
+| `ui.keepAsWideAs(other_id)` after `open` | at least as wide as that element |
+| `ui.padWhenOverflowing(list_id, .y, kit.widgets.scrollbarRoom(ui))` after `open` | padded at its end while the list scrolls, clear of its bar |
 
 Text wraps only when asked: `.wrap = .words`. A label that must stay one
 line but may narrow is `.wrap = .ellipsis`: cut with "…" when the room

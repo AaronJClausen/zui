@@ -504,9 +504,11 @@ fn settingsList(app: *App, ui: *Ui) void {
             <tr><td><code class="z">.fitPreferring(240)</code></td><td>CSS <code>flex-basis</code></td><td>a control as wide as its widest state, narrowing when the room runs out</td></tr>
             <tr><td><code class="z">.aspectRatio(16.0 / 9.0)</code></td><td>CSS <code>aspect-ratio</code>, on the height</td><td>a video frame at whatever width it gets</td></tr>
             <tr><td><code class="z">ui.shareWidth(.of("labels"), .shared)</code></td><td>a CSS grid column</td><td>labels or controls in different rows, all as wide as the widest</td></tr>
+            <tr><td><code class="z">ui.keepAsWideAs(field_id)</code></td><td><code>min-width</code> of another element's width</td><td>a list at least as wide as the field it opens from</td></tr>
+            <tr><td><code class="z">ui.padWhenOverflowing(list_id, .y, 12)</code></td><td>CSS <code>scrollbar-gutter</code>, only while it scrolls</td><td>content kept clear of a scrollbar</td></tr>
           </tbody>
         </table></div>
-        <p><code class="z">shareWidth</code> is a call after <code class="z">open</code>, not a rule: it puts the element in a track named by an id, and every member takes the widest one's width, within its own <code class="z">min</code> and <code class="z">max</code>, in the frame it first appears. A member narrows alone when its own row lacks the room. One that is fixed, a percentage or growing keeps its width, as does any member given <code class="z">.own</code>; <code class="z">.own_uncounted</code> also keeps it out of the widest.</p>
+        <p><code class="z">shareWidth</code> is a call after <code class="z">open</code>, not a rule: it puts the element in a track named by an id, and every member takes the widest one's width, within its own <code class="z">min</code> and <code class="z">max</code>, in the frame it first appears. A member narrows alone when its own row lacks the room. One that is fixed, a percentage or growing keeps its width, as does any member given <code class="z">.own</code>; <code class="z">.own_uncounted</code> also keeps it out of the widest. <code class="z">keepAsWideAs</code> and <code class="z">padWhenOverflowing</code> are calls after <code class="z">open</code> too, and are right in the frame they are first made.</p>
 <script type="text/x-zig" data-file="src/ui/library.zig">
 fn albumSidebar(app: *App, ui: *Ui) void {
     ui.open(.{

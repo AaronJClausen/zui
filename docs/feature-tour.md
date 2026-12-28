@@ -169,13 +169,17 @@ they hold.
 | `.fitPreferring(240)` | CSS `flex-basis` | a control as wide as its widest state, narrowing when the room runs out |
 | `.aspectRatio(16.0 / 9.0)` | CSS `aspect-ratio`, on the height | a video frame at whatever width it gets |
 | `ui.shareWidth(.of("labels"), .shared)` | a CSS grid column | labels or controls in different rows, all as wide as the widest |
+| `ui.keepAsWideAs(field_id)` | `min-width` of another element's width | a list at least as wide as the field it opens from |
+| `ui.padWhenOverflowing(list_id, .y, 12)` | CSS `scrollbar-gutter`, only while it scrolls | content kept clear of a scrollbar |
 
 `shareWidth` is a call after `open`, not a rule: it puts the element in
 a track named by an id, and every member takes the widest one's width,
 within its own `min` and `max`, in the frame it first appears. A member
 narrows alone when its own row lacks the room. One that is fixed, a
 percentage or growing keeps its width, as does any member given `.own`;
-`.own_uncounted` also keeps it out of the widest.
+`.own_uncounted` also keeps it out of the widest. `keepAsWideAs` and
+`padWhenOverflowing` are calls after `open` too, and are right in the
+frame they are first made.
 
 `src/ui/library.zig`
 

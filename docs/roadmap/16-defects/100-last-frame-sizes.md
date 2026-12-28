@@ -135,7 +135,7 @@ code view, the tour's window, stage and telemetry log, and the
 dropdown's list follow sizes; a menu's icons share a width track.
 `counts` against `bf9ca9aa`: every scenario's instructions within 0.01%,
 but the two message lookups' `endFrame`, two instructions more in 758
-(0.26%). The orchestrator still runs the packages' other tests and the
-smoke runs, and settles whether a chart and a toolbar should be drawn
-from their size in the first frame, which would need content declared
-after layout.
+(0.26%). A chart and a toolbar drawn from their size in the first frame
+would need content declared after layout, which is not planned. A
+table's columns, found out of line on the way, are
+`16-defects:119-table-columns-line-up`.
