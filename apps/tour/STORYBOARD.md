@@ -680,8 +680,8 @@ app's settings.
 │                      │ Layout direction (Left to right | Right to left)     │ │
 │                      │ Zoom        [-] 100% [+]                             │ │
 │                      ├ Animation, motion and performance ───────────────────┤ │
-│                      │ Motion      (None | Smooth | Bouncy)                 │ │
-│                      │ Motion pace, Reduce motion                           │ │
+│                      │ Animation style (Instant | Smooth | Bouncy)          │ │
+│                      │ Animation speed, Animations, Sample                  │ │
 │                      │ Map rendering (Full | Reduced | Flat)                │ │
 │                      │ Readout, Live mode, Refresh, [Open performance panel]│ │
 │                      └──────────────────────────────────────────────────────┘ │
@@ -695,7 +695,7 @@ app's settings.
 | Section | Settings | Where it shows |
 |---|---|---|
 | Profile | name, initials or photo (`avatar`), email, role | the title bar, the Dashboard's greeting, the captain portal's sender |
-| Appearance | one page of `zui_appearance`'s five groups, with a button for each above them that brings it to the top. Presets: design, density. Color and theme: theme, page color, accent, contrast, transparency, color adjustments. Size, spacing and shape: spacing, target size (larger targets for a finger), corner shape, corners, border width. Text and layout: text size, text scale, typeface; then the tour's own layout direction and zoom. Animation, motion and performance: motion, motion pace, reduce motion; then the tour's own map rendering, readout (hidden, status bar, status bar and strip), live mode, 1 Hz refresh and *Open performance panel* | every page at once; a color adjustment also re-colors vessel status on the map and the chart's series; the readout in the status bar (§7) |
+| Appearance | one page of `zui_appearance`'s five groups, with a button for each above them that brings it to the top. Presets: design, density. Color and theme: theme, page color, accent, contrast, transparency, color adjustments. Size, spacing and shape: spacing, target size (larger targets for a finger), corner shape, corners, border width. Text and layout: text size, text scale, typeface; then the tour's own layout direction and zoom. Animation, motion and performance: animation style (instant, smooth, bouncy), animation speed and animations (all, no slow ones, quick ones only, off), the style and the speed disabled with "Animations are off." while animations are off, and a sample, a mark that crosses a track when pressed or when one of them changes; then the tour's own map rendering, readout (hidden, status bar, status bar and strip), live mode, 1 Hz refresh and *Open performance panel* | every page at once; a color adjustment also re-colors vessel status on the map and the chart's series; the readout in the status bar (§7) |
 | Notifications | per category (requests, incidents, weather, ETA changes): in app, on the desktop, both or none; quiet hours (two `timePicker`s); a *Send test* button | the bell, toasts, the host's notifications |
 | Units & time | knots or km/h; metres or feet; port time or UTC; 24-hour or 12-hour | every readout, the timeline's ticks, the portal |
 | Port rules | under-keel clearance, the berthing wind limit (the model holds one for every berth), the tugs by length and in high wind, reefer priority, grid soft cap, as a `propertyGrid` with changed-from-default dots | the model, so the Schedule, the map's channel band, the portal's windows and the grid (§4.2) |

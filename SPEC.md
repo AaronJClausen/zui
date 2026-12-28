@@ -8529,6 +8529,11 @@ a value a panel can hold at run time.
   | `motion_target` | animation, motion and performance | | steps | `MotionTarget` | | |
   | `reduced_motion` | animation, motion and performance | yes | many | `zui.ReducedMotion` | `all` where `Environment.reduced_motion` is true, else `none` | |
 
+  The options of a motion setting name what the user will see:
+  `reduced_motion` reads "All", "No slow ones", "Quick ones only" and
+  "Off" from `none` to `all`, and `motion_style`'s `none` reads
+  "Instant" (§19.17).
+
   `page` follows no system: null is the design's page, whose first
   choice reads as the design's own. Choosing `theme`, or setting it back
   to the system's, writes `page` null.
@@ -13974,6 +13979,9 @@ pub const Words = struct {
     off: []const u8 = "Off",
     more_colors: []const u8 = "More colors",
     design_own: []const u8 = "Design's own",                  // the page's first choice: the design's own
+    animations_are_off: []const u8 = "Animations are off.",  // the reason the style and the speed are disabled
+    motion_sample: []const u8 = "Sample",                    // the label of the motion group's sample row, and its description:
+    motion_sample_description: []const u8 = "Press the mark, or change a setting above, to see how animations move.",
     groups: GroupWords = .{},                                // a title for each `SettingGroup`
     settings: SettingWords = .{},                            // a field per `Setting`: `label`, `description`, `values`, an enum's a label per tag
 };
@@ -14054,6 +14062,29 @@ _ = appearance.setting(ui, .of("toolbar.theme"), .theme, &app.appearance);
   `id.child("<setting>")`, a group's box `id.child("<group>")`, such as
   `id.child("color_and_theme")`, the reset `id.child("reset")`, disabled
   while nothing listed would change.
+- **The motion group says what the user will see.** `reduced_motion` is
+  labelled "Animations" and its degrees read from the most motion to the
+  least: `none` "All", `some` "No slow ones", `most` "Quick ones only",
+  `all` "Off", so following the system reads "System (All)";
+  `motion_style`'s `none` reads "Instant", so no option of a motion
+  setting reads "None". While the resolved degree, the user's else the
+  system's, is `all`, `motion_style` and `motion_target` are disabled
+  and their description ends with `Words.animations_are_off`; the style,
+  a segmented control, which cannot be disabled, is then drawn as a
+  disabled dropdown.
+- **The motion group ends with a sample** wherever it is drawn, by
+  `panel` or by `openGroup`, when it lists `motion_style`,
+  `motion_target` or `reduced_motion`: a row,
+  `id.child("motion_sample")`, of a track, `.child("track")`, which
+  takes a press, and a mark, `.child("mark")`, that crosses it, back and
+  forth, when the track is pressed or when any of the three settings
+  changes. The mark moves through the toggle thumb's motion in the
+  design, lands at once where the chosen degree drops that motion's
+  pace, and, while animations are off, holds at the start and takes no
+  press. It never loops, so a settled window asks for no frame, and it
+  carries no semantics. The track is beside the label when the group's
+  width has room for it, else under it, and is narrowed to what the room
+  allows.
 - **An application's own settings join a group:** `openGroup` opens a
   group's box with the rows of all its settings, at the ids a panel of
   the same `id` gives them; the application declares its rows after them

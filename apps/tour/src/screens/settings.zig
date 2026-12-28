@@ -76,8 +76,13 @@ pub fn Using(comptime kit: type) type {
 
         const catalog_stems_unlike_setting_names = .{
             .color_adjustment = "settings_color_adjustments",
-            .reduced_motion = "settings_reduce_motion",
+            .reduced_motion = "settings_animations",
             .corner_radius = "settings_corners",
+        };
+
+        const catalog_value_suffixes_unlike_tag_names = .{
+            .motion_style = .{ .none = "instant" },
+            .reduced_motion = .{ .none = "every", .some = "not_slow", .most = "quick_only", .all = "off" },
         };
 
         /// Label `<stem>`, description `<stem>_description`, value
@@ -91,6 +96,9 @@ pub fn Using(comptime kit: type) type {
                 .off = shell.message(.settings_off, .{}),
                 .more_colors = shell.message(.settings_more_colors, .{}),
                 .design_own = shell.message(.settings_design_own, .{}),
+                .animations_are_off = shell.message(.settings_animations_are_off, .{}),
+                .motion_sample = shell.message(.settings_motion_sample, .{}),
+                .motion_sample_description = shell.message(.settings_motion_sample_description, .{}),
                 .reset = shell.message(.settings_reset_appearance, .{}),
             };
             inline for (comptime std.enums.values(SettingGroup)) |group| @field(words.groups, @tagName(group)) = groupTitle(shell, group);
@@ -103,11 +111,17 @@ pub fn Using(comptime kit: type) type {
                 const Value = zui_design.ValueOf(setting);
                 if (@typeInfo(Value) == .@"enum") {
                     inline for (@typeInfo(Value).@"enum".fields) |tag| {
-                        if (comptime messageNamed(stem ++ "_" ++ tag.name)) |key| @field(word.values, tag.name) = shell.message(key, .{});
+                        if (comptime messageNamed(stem ++ "_" ++ valueSuffix(name, tag.name))) |key| @field(word.values, tag.name) = shell.message(key, .{});
                     }
                 }
             }
             return words;
+        }
+
+        fn valueSuffix(comptime setting_name: []const u8, comptime tag_name: []const u8) []const u8 {
+            if (!@hasField(@TypeOf(catalog_value_suffixes_unlike_tag_names), setting_name)) return tag_name;
+            const suffixes = @field(catalog_value_suffixes_unlike_tag_names, setting_name);
+            return if (@hasField(@TypeOf(suffixes), tag_name)) @field(suffixes, tag_name) else tag_name;
         }
 
         fn messageNamed(comptime name: []const u8) ?kit.Messages.Key {

@@ -976,3 +976,289 @@ test "a color's picker opens in its first frame where it stays, at each edge of 
         for (0..3) |_| try testing.expectEqual(opened, (try driver.frame(&app, Edged.declare, &.{})).rectOf(panel).?);
     };
 }
+
+const motion_settings = [_]Setting{ .motion_style, .motion_target, .reduced_motion };
+const sample_id = panel_id.child("motion_sample");
+const sample_track_id = sample_id.child("track");
+const sample_mark_id = sample_id.child("mark");
+const animations_are_off = "Stopped.";
+
+test "no option of a motion setting reads None, and each label is pinned to its value" {
+    const words: zui_appearance.Words = .{};
+    inline for (.{ .motion_style, .motion_target, .reduced_motion }) |which| {
+        inline for (@typeInfo(zui_design.ValueOf(which)).@"enum".fields) |tag| {
+            try testing.expect(!std.mem.eql(u8, "None", @field(@field(words.settings, @tagName(which)).values, tag.name)));
+        }
+    }
+    try testing.expectEqualStrings("Animation style", words.settings.motion_style.label);
+    try testing.expectEqualStrings("Instant", words.settings.motion_style.values.none);
+    try testing.expectEqualStrings("Smooth", words.settings.motion_style.values.smooth);
+    try testing.expectEqualStrings("Bouncy", words.settings.motion_style.values.bouncy);
+    try testing.expectEqualStrings("Animations", words.settings.reduced_motion.label);
+    try testing.expectEqualStrings("All", words.settings.reduced_motion.values.none);
+    try testing.expectEqualStrings("No slow ones", words.settings.reduced_motion.values.some);
+    try testing.expectEqualStrings("Quick ones only", words.settings.reduced_motion.values.most);
+    try testing.expectEqualStrings("Off", words.settings.reduced_motion.values.all);
+    try testing.expectEqualStrings("Fastest", words.settings.motion_target.values.fastest);
+    try testing.expectEqualStrings("Animations are off.", words.animations_are_off);
+}
+
+test "following the system reads the system's degree of animations in the same words" {
+    const Calm = App(.row, &.{.reduced_motion});
+    for ([_]bool{ false, true }, [_][]const u8{ "System (All)", "System (Off)" }) |reduced, expected| {
+        var fixture: Fixture = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var app: Calm = .{};
+        _ = try fixture.driver.frame(&app, Calm.declare, &.{.{ .environment = .{ .reduced_motion = reduced } }});
+        try testing.expect(hasText(try fixture.driver.frame(&app, Calm.declare, &.{}), expected));
+    }
+}
+
+fn countTextsEndingWith(frame: anytype, suffix: []const u8) usize {
+    var count: usize = 0;
+    for (frame.commands()) |command| {
+        if (command.payload == .text and std.mem.endsWith(u8, command.payload.text.content, suffix)) count += 1;
+    }
+    return count;
+}
+
+test "the animation style and speed are disabled, with their reason, while animations are off by the user or by the system" {
+    const Moving = App(.panel, &motion_settings);
+    const Case = struct { system_reduces: bool, chosen: ?zui.ReducedMotion, off: bool };
+    const cases = [_]Case{
+        .{ .system_reduces = false, .chosen = null, .off = false },
+        .{ .system_reduces = true, .chosen = null, .off = true },
+        .{ .system_reduces = false, .chosen = .all, .off = true },
+        .{ .system_reduces = true, .chosen = .all, .off = true },
+        .{ .system_reduces = true, .chosen = .none, .off = false },
+        .{ .system_reduces = true, .chosen = .some, .off = false },
+        .{ .system_reduces = false, .chosen = .most, .off = false },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("{any}\n", .{case});
+        var fixture: Fixture = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        fixture.driver.viewport = .{ 960, 1200 };
+        var app: Moving = .{};
+        app.state.words.animations_are_off = animations_are_off;
+        app.state.write(.reduced_motion, case.chosen);
+        const frame = try settleFrames(&fixture, &app, Moving.declare, &.{.{ .environment = .{ .reduced_motion = case.system_reduces } }});
+        try testing.expectEqual(case.off, (try nodeOf(frame, settingId(.motion_style))).state.disabled);
+        try testing.expectEqual(case.off, (try nodeOf(frame, settingId(.motion_target))).state.disabled);
+        try testing.expect(!(try nodeOf(frame, settingId(.reduced_motion))).state.disabled);
+        const style_and_speed_and_sample: usize = if (case.off) 3 else 0;
+        try testing.expectEqual(style_and_speed_and_sample, countTextsEndingWith(frame, animations_are_off));
+    }
+}
+
+test "the animation style and speed are disabled the frame the user chooses off, and enabled the frame they choose again" {
+    const Moving = App(.panel, &motion_settings);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var app: Moving = .{};
+    fixture.driver.viewport = .{ 960, 1200 };
+    var frame = try settleFrames(&fixture, &app, Moving.declare, &.{});
+    try testing.expect(!(try nodeOf(frame, settingId(.motion_style))).state.disabled);
+    app.state.write(.reduced_motion, .all);
+    frame = try fixture.driver.frame(&app, Moving.declare, &.{});
+    try testing.expect((try nodeOf(frame, settingId(.motion_style))).state.disabled);
+    try testing.expect((try nodeOf(frame, settingId(.motion_target))).state.disabled);
+    app.state.write(.reduced_motion, .some);
+    frame = try fixture.driver.frame(&app, Moving.declare, &.{});
+    try testing.expect(!(try nodeOf(frame, settingId(.motion_style))).state.disabled);
+    try testing.expect(!(try nodeOf(frame, settingId(.motion_target))).state.disabled);
+}
+
+const most_frames_to_rest = 240;
+
+fn framesUntilRest(fixture: *Fixture, app: anytype, comptime declare: anytype) !usize {
+    for (0..most_frames_to_rest) |frames| {
+        if (fixture.ui.nextFrame() == .on_event) return frames;
+        _ = try fixture.driver.frame(app, declare, &.{});
+    }
+    return error.NeverRests;
+}
+
+const SampleRects = struct { track: zui.Rect, mark: zui.Rect };
+
+fn sampleRects(frame: anytype) SampleRects {
+    return .{ .track = frame.rectOf(sample_track_id).?, .mark = frame.rectOf(sample_mark_id).? };
+}
+
+fn expectAtStart(rects: SampleRects, direction: zui.ReadingDirection) !void {
+    const start_gap = if (direction == .left_to_right) rects.mark.x - rects.track.x else rects.track.x + rects.track.width - rects.mark.x - rects.mark.width;
+    const far_gap = if (direction == .left_to_right) rects.track.x + rects.track.width - rects.mark.x - rects.mark.width else rects.mark.x - rects.track.x;
+    try testing.expect(start_gap >= 0);
+    try testing.expect(far_gap > start_gap + rects.mark.width);
+}
+
+fn expectAtFarEnd(rects: SampleRects, direction: zui.ReadingDirection) !void {
+    const near_gap = if (direction == .left_to_right) rects.mark.x - rects.track.x else rects.track.x + rects.track.width - rects.mark.x - rects.mark.width;
+    const far_gap = if (direction == .left_to_right) rects.track.x + rects.track.width - rects.mark.x - rects.mark.width else rects.mark.x - rects.track.x;
+    try testing.expect(far_gap >= 0);
+    try testing.expect(near_gap > far_gap + rects.mark.width);
+}
+
+test "the sample's mark crosses its track when pressed or when a motion setting changes, and rests asking for no frame" {
+    const Moving = App(.panel, &motion_settings);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    driver.viewport = .{ 960, 1200 };
+    var app: Moving = .{};
+    var frame = try settleFrames(&fixture, &app, Moving.declare, &.{});
+    const start = sampleRects(frame);
+    try expectAtStart(start, .left_to_right);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    frame = try driver.click(&app, Moving.declare, sample_track_id);
+    try testing.expect(fixture.ui.nextFrame() != .on_event);
+    const crossing = try framesUntilRest(&fixture, &app, Moving.declare);
+    try testing.expect(crossing > 3);
+    frame = try driver.frame(&app, Moving.declare, &.{});
+    try expectAtFarEnd(sampleRects(frame), .left_to_right);
+    try testing.expectEqual(start.mark.y, sampleRects(frame).mark.y);
+
+    app.state.write(.motion_target, .slowest);
+    frame = try driver.frame(&app, Moving.declare, &.{});
+    try testing.expect(fixture.ui.nextFrame() != .on_event);
+    _ = try framesUntilRest(&fixture, &app, Moving.declare);
+    try expectAtStart(sampleRects(try driver.frame(&app, Moving.declare, &.{})), .left_to_right);
+
+    app.state.write(.motion_style, .bouncy);
+    _ = try driver.frame(&app, Moving.declare, &.{});
+    try testing.expect(fixture.ui.nextFrame() != .on_event);
+    _ = try framesUntilRest(&fixture, &app, Moving.declare);
+    try expectAtFarEnd(sampleRects(try driver.frame(&app, Moving.declare, &.{})), .left_to_right);
+}
+
+test "the sample lands at once where the style is instant or the degree drops its pace, and holds at the start while animations are off" {
+    const Moving = App(.panel, &motion_settings);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const driver = &fixture.driver;
+    driver.viewport = .{ 960, 1200 };
+    var app: Moving = .{};
+    var frame = try settleFrames(&fixture, &app, Moving.declare, &.{});
+
+    app.state.write(.motion_style, .none);
+    frame = try driver.frame(&app, Moving.declare, &.{});
+    try expectAtFarEnd(sampleRects(frame), .left_to_right);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    app.state.write(.motion_style, .smooth);
+    _ = try settleFrames(&fixture, &app, Moving.declare, &.{});
+    try expectAtStart(sampleRects(frame), .left_to_right);
+    app.state.write(.reduced_motion, .most);
+    frame = try driver.frame(&app, Moving.declare, &.{});
+    try expectAtFarEnd(sampleRects(frame), .left_to_right);
+    _ = try framesUntilRest(&fixture, &app, Moving.declare);
+    frame = try driver.click(&app, Moving.declare, sample_track_id);
+    try expectAtStart(sampleRects(frame), .left_to_right);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    app.state.write(.reduced_motion, .all);
+    frame = try driver.frame(&app, Moving.declare, &.{});
+    try expectAtStart(sampleRects(frame), .left_to_right);
+    _ = try framesUntilRest(&fixture, &app, Moving.declare);
+    frame = try driver.click(&app, Moving.declare, sample_track_id);
+    try expectAtStart(sampleRects(frame), .left_to_right);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+    app.state.write(.motion_style, .bouncy);
+    frame = try settleFrames(&fixture, &app, Moving.declare, &.{});
+    try expectAtStart(sampleRects(frame), .left_to_right);
+    try testing.expectEqual(zui.NextFrame.on_event, fixture.ui.nextFrame());
+
+    app.state.write(.reduced_motion, .some);
+    _ = try driver.frame(&app, Moving.declare, &.{});
+    try testing.expect(fixture.ui.nextFrame() != .on_event);
+    _ = try framesUntilRest(&fixture, &app, Moving.declare);
+    try expectAtFarEnd(sampleRects(try driver.frame(&app, Moving.declare, &.{})), .left_to_right);
+}
+
+test "the sample is decorative to assistive technology, and its track takes no pointer while animations are off" {
+    const Moving = App(.panel, &motion_settings);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    fixture.driver.viewport = .{ 960, 1200 };
+    var app: Moving = .{};
+    var frame = try settleFrames(&fixture, &app, Moving.declare, &.{});
+    try testing.expectError(error.NotListed, nodeOf(frame, sample_track_id));
+    try testing.expectError(error.NotListed, nodeOf(frame, sample_mark_id));
+    try testing.expectError(error.NotListed, nodeOf(frame, sample_id));
+    try testing.expect(frame.rectOf(sample_id.child("row")) != null);
+    frame = try settleFrames(&fixture, &app, Moving.declare, &.{.{ .environment = .{ .reduced_motion = true } }});
+    try testing.expectError(error.NotListed, nodeOf(frame, sample_track_id));
+}
+
+test "the sample sits in the group's box under its settings, whether a panel or an open group draws it, and not beside a lone row" {
+    const Moving = App(.panel, &motion_settings);
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    fixture.driver.viewport = .{ 960, 1200 };
+    var app: Moving = .{};
+    const frame = try settleFrames(&fixture, &app, Moving.declare, &.{});
+    const box = frame.rectOf(panel_id.child("motion_and_performance")).?;
+    const row = frame.rectOf(sample_id.child("row")).?;
+    const last_setting = frame.rectOf(settingId(.reduced_motion).child("row")).?;
+    try testing.expect(row.y >= last_setting.y + last_setting.height);
+    try testing.expect(row.y + row.height <= box.y + box.height);
+
+    const Opened = struct {
+        state: AppearanceState = .{ .designs = &offered_designs },
+
+        fn declare(opened: *@This(), ui: *Ui) void {
+            _ = opened.state.follow(ui.environment());
+            const widgets: Widgets = .{ .skin = .{ .tokens = &opened.state.tokens } };
+            ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both } });
+            defer ui.close();
+            const group = zui_appearance.of(widgets).openGroup(ui, panel_id, .motion_and_performance, &opened.state);
+            group.end(ui);
+        }
+    };
+    var opened: Opened = .{};
+    const opened_frame = try settleFrames(&fixture, &opened, Opened.declare, &.{});
+    try testing.expect(opened_frame.rectOf(sample_track_id) != null);
+
+    const Alone = App(.row, &.{.reduced_motion});
+    var alone: Alone = .{};
+    const alone_frame = try settleFrames(&fixture, &alone, Alone.declare, &.{});
+    try testing.expectEqual(null, alone_frame.rectOf(sample_track_id));
+}
+
+test "the sample's mark rests the same distance from each end of its track, inside it, at each scale, mirrored and at larger text" {
+    const Moving = App(.panel, &motion_settings);
+    for ([_]f32{ 1, 1.25, 1.5, 2 }) |scale| for ([_]zui.ReadingDirection{ .left_to_right, .right_to_left }) |direction| for ([_]f32{ 1, 2 }) |text_scale| for ([_]f32{ narrow_window_width, 1200 }) |width| {
+        errdefer std.debug.print("scale {d}, {t}, text {d}, {d} wide\n", .{ scale, direction, text_scale, width });
+        var fixture: Fixture = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        const driver = &fixture.driver;
+        driver.scale = .{ scale, scale };
+        driver.viewport = .{ width, 3000 };
+        var app: Moving = .{};
+        var frame = try settleFrames(&fixture, &app, Moving.declare, &.{ .{ .environment = .{ .direction = direction } }, .{ .environment = .{ .text_scale = text_scale } } });
+        const start = sampleRects(frame);
+        _ = try driver.click(&app, Moving.declare, sample_track_id);
+        _ = try framesUntilRest(&fixture, &app, Moving.declare);
+        frame = try driver.frame(&app, Moving.declare, &.{});
+        const far = sampleRects(frame);
+        try testing.expectEqual(start.track, far.track);
+        try testing.expectEqual(start.mark.width, far.mark.width);
+        const tolerance = 0.5 / scale + 0.01;
+        const track_end = start.track.x + start.track.width;
+        const start_margin = if (direction == .left_to_right) start.mark.x - start.track.x else track_end - start.mark.x - start.mark.width;
+        const far_margin = if (direction == .left_to_right) track_end - far.mark.x - far.mark.width else far.mark.x - start.track.x;
+        try testing.expectApproxEqAbs(start_margin, far_margin, tolerance);
+        try testing.expect(start_margin >= 0);
+        try testing.expect(far.mark.y + far.mark.height / 2 - (far.track.y + far.track.height / 2) < tolerance);
+        try testing.expect(track_end <= width + 0.5 and start.track.x >= -0.5);
+    };
+}

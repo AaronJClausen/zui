@@ -47,7 +47,7 @@ Add a name to `zui_modules` in `build.zig` to import it.
 
 | Module | For |
 |---|---|
-| `zui_appearance` | every appearance setting, as one control, a row or a panel in groups: `presets`, `color_and_theme`, `size_spacing_and_shape`, `text_and_layout` and `motion_and_performance`, or `all`; `openGroup` for rows of your own beneath a group's |
+| `zui_appearance` | every appearance setting, as one control, a row or a panel in groups: `presets`, `color_and_theme`, `size_spacing_and_shape`, `text_and_layout` and `motion_and_performance`, or `all`; `openGroup` for rows of your own beneath a group's; the motion group reads "Animations" (All, No slow ones, Quick ones only, Off), disables its style and speed while animations are off, and ends with a sample of the design's motion, which `panel` and `openGroup` both draw |
 | `zui_async` | data from outside the frame |
 | `zui_locale` | translated text, plurals, numbers and dates |
 | `zui_reflect` | an editor made from any struct, for tools and debugging |

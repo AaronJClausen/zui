@@ -115,6 +115,11 @@ pub const Words = struct {
     off: []const u8 = "Off",
     more_colors: []const u8 = "More colors",
     design_own: []const u8 = "Design's own",
+    /// The reason a setting that animations need is disabled.
+    animations_are_off: []const u8 = "Animations are off.",
+    /// The label and the description of the motion group's sample row.
+    motion_sample: []const u8 = "Sample",
+    motion_sample_description: []const u8 = "Press the mark, or change a setting above, to see how animations move.",
     groups: GroupWords = .{},
     settings: SettingWords = .{},
 };
@@ -135,10 +140,15 @@ const english_settings = .{
     .transparency = .{ "Transparency", "How much shows through menus and bars, from none at 0% to all the design allows at 100%." },
     .text_scale = .{ "Text scale", "Makes text larger or smaller, as the system's text size does." },
     .color_adjustment = .{ "Color adjustment", "Holds status colors apart for a color vision deficiency." },
-    .motion_style = .{ "Motion", "How animations move: smooth, bouncy, or not at all." },
+    .motion_style = .{ "Animation style", "How animations move: smoothly, with a bounce, or instantly." },
     .motion_target = .{ "Animation speed", "How long animations take, every one between half and twice this pace." },
-    .reduced_motion = .{ "Reduce motion", "Ends animations at once, the slowest first: some, most or all of them." },
+    .reduced_motion = .{ "Animations", "Which animations play: all, all but the slow ones, only the quick ones, or none." },
     .pointer = .{ "Pointer", "Coarse makes every target large enough for a finger." },
+};
+
+const english_values_of_setting = .{
+    .motion_style = .{ .none = "Instant" },
+    .reduced_motion = .{ .none = "All", .some = "No slow ones", .most = "Quick ones only", .all = "Off" },
 };
 
 const english_values = .{
@@ -152,14 +162,21 @@ const english_values = .{
 fn englishWordOf(comptime setting: Setting) SettingWord(ValueOf(setting)) {
     const name = @tagName(setting);
     const words = if (@hasField(@TypeOf(english_settings), name)) @field(english_settings, name) else .{ zui_widgets.labelFromIdentifier(name), "" };
-    return .{ .label = words[0], .description = words[1], .values = englishValuesOf(ValueOf(setting)) };
+    return .{ .label = words[0], .description = words[1], .values = englishValuesOf(setting) };
 }
 
-fn englishValuesOf(comptime Value: type) ValueWords(Value) {
+fn englishValuesOf(comptime setting: Setting) ValueWords(ValueOf(setting)) {
+    const Value = ValueOf(setting);
     if (@typeInfo(Value) != .@"enum") return {};
+    const own = if (@hasField(@TypeOf(english_values_of_setting), @tagName(setting))) @field(english_values_of_setting, @tagName(setting)) else .{};
     var values: ValueWords(Value) = undefined;
     for (@typeInfo(Value).@"enum".fields) |tag| {
-        @field(values, tag.name) = if (@hasField(@TypeOf(english_values), tag.name)) @field(english_values, tag.name) else zui_widgets.labelFromIdentifier(tag.name);
+        @field(values, tag.name) = if (@hasField(@TypeOf(own), tag.name))
+            @field(own, tag.name)
+        else if (@hasField(@TypeOf(english_values), tag.name))
+            @field(english_values, tag.name)
+        else
+            zui_widgets.labelFromIdentifier(tag.name);
     }
     return values;
 }
@@ -388,13 +405,15 @@ pub fn Appearance(comptime WidgetsType: type) type {
 
         fn rowWith(self: Self, ui: *Ui, id: zui.Id, comptime which: Setting, state: anytype, divider_above: bool, room: ?f32) bool {
             const word = wordOf(state, which);
+            var description_bytes: [spoken_label_capacity]u8 = undefined;
+            const description = describedWithReason(ui, which, state, word.description, &description_bytes);
             const row_id = id.child("row");
             const fit = ui.state(id.child("arrangement"), RowFit);
             const pointer_held = if (ui.primaryPointer()) |pointer| !pointer.buttons.isEmpty() else false;
             const row_width = if (ui.rectOf(row_id)) |rect| rect.width else null;
-            const rearranged = (!pointer_held and fit.forgetIfChanged(.of(state, which))) or fit.rearrange(room, row_width, !pointer_held);
+            const rearranged = (!pointer_held and fit.forgetIfChanged(.of(state, which, description))) or fit.rearrange(room, row_width, !pointer_held);
             if (rearranged) ui.requestFrame();
-            self.widgets.labeledRowWith(ui, word.label, .{ .description = word.description, .divider_above = divider_above, .id = row_id, .control_below = fit.arrangement != .beside });
+            self.widgets.labeledRowWith(ui, word.label, .{ .description = description, .divider_above = divider_above, .id = row_id, .control_below = fit.arrangement != .beside });
             defer ui.close();
             return self.control(ui, id, which, state, fit.arrangement != .beside, if (fit.arrangement == .compact) room else null);
         }
@@ -463,6 +482,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
             inline for (settings, 0..) |which, index| {
                 if (self.rowWith(ui, id.child(@tagName(which)), which, state, index != 0, room)) changed = true;
             }
+            if (comptime showsMotionSample(settings)) self.motionSample(ui, id.child("motion_sample"), state, room);
             return .{ .changed = changed };
         }
 
@@ -544,6 +564,16 @@ pub fn Appearance(comptime WidgetsType: type) type {
             const selected_index: usize = if (shown_index) |index| first_value + index else if (has_system) 0 else last_segment;
             var selected: Segment = @enumFromInt(@min(selected_index, last_segment));
             const compact = compact_room != null;
+            if (disabledByAnimationsOff(ui, which, state)) {
+                _ = self.widgets.dropdownEnum(ui, id, &selected, .{
+                    .disabled = true,
+                    .label = wordOf(state, which).label,
+                    .labels = labels,
+                    .width = if (compact) .grow else .fit,
+                    .wraps_label = compact,
+                });
+                return false;
+            }
             if (!self.widgets.choice(ui, id, &selected, .{
                 .label = wordOf(state, which).label,
                 .labels = labels,
@@ -603,7 +633,7 @@ pub fn Appearance(comptime WidgetsType: type) type {
             defer if (compact) ui.close();
             var index = indexOfTag(Value, overridable.set);
             var label_bytes: [spoken_label_capacity]u8 = undefined;
-            if (self.widgets.slider(ui, id, &index, .{ .min = 0, .max = @floatFromInt(values.len - 1), .step = 1, .ticks = true, .bubble = false, .disabled = overridable.overridden_by != null, .label = spokenLabel(ui, which, state, &label_bytes) })) {
+            if (self.widgets.slider(ui, id, &index, .{ .min = 0, .max = @floatFromInt(values.len - 1), .step = 1, .ticks = true, .bubble = false, .disabled = overridable.overridden_by != null or disabledByAnimationsOff(ui, which, state), .label = spokenLabel(ui, which, state, &label_bytes) })) {
                 index = @min(index, values.len - 1);
                 state.write(which, values[index]);
                 changed = true;
@@ -741,6 +771,63 @@ pub fn Appearance(comptime WidgetsType: type) type {
             return true;
         }
 
+        /// A mark that crosses a track, back and forth, when pressed or when a motion setting changes, through the
+        /// design's own motion. It holds at the start while animations are off.
+        fn motionSample(self: Self, ui: *Ui, id: zui.Id, state: anytype, room: ?f32) void {
+            const degree = animationsDegree(ui, state);
+            const stopped = degree == .all;
+            const track_id = id.child("track");
+            const sample = ui.state(id, MotionSample);
+            const inputs: MotionSampleInputs = .{ .style = state.shown(.motion_style).?, .pace = state.shown(.motion_target).?, .animations = degree };
+            const changed = sample.started and !std.meta.eql(sample.seen, inputs);
+            sample.started = true;
+            sample.seen = inputs;
+            if (stopped) {
+                sample.at_far_end = false;
+            } else if (changed or ui.clicked(track_id)) {
+                sample.at_far_end = !sample.at_far_end;
+            }
+
+            const label = self.widgets.style(ui, .row_label, .idle);
+            const track_look = self.widgets.style(ui, .toggle_track, .idle);
+            const mark_look = self.widgets.style(ui, .toggle_thumb, .idle);
+            const mark_side = mark_look.size[0];
+            const end_margin = (track_look.size[1] - mark_look.size[1]) / 2 + mark_side / 2;
+            const natural_width = 2 * end_margin + mark_side * (1 + sample_marks_of_travel);
+            const beside = if (room) |whole| whole - label.size[0] - label.gap >= natural_width else true;
+            const available = if (room) |whole| if (beside) whole - label.size[0] - label.gap else whole else natural_width;
+            const track_width = @min(natural_width, available);
+            const travel = @max(0, track_width - 2 * end_margin - mark_side);
+            const crossed = Widgets.animate(ui, id.child("crossing"), f32, if (sample.at_far_end) 1 else 0, landingWhereDropped(mark_look.motion, degree));
+
+            self.widgets.labeledRowWith(ui, state.words.motion_sample, .{
+                .description = if (stopped) state.words.animations_are_off else state.words.motion_sample_description,
+                .divider_above = true,
+                .id = id.child("row"),
+                .control_below = !beside,
+            });
+            defer ui.close();
+            ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_alignment = .{ .x = if (beside) .end else .start } } });
+            defer ui.close();
+            ui.open(.{
+                .id = track_id,
+                .interactive = !stopped,
+                .cursor = if (stopped) null else .pointer,
+                .hit_size = track_look.hit_size,
+                .decoration = zui_widgets.decorationOf(Ui, track_look, false),
+                .layout = .{ .sizing = .{ .width = .fixed(track_width), .height = .fixed(track_look.size[1]) } },
+            });
+            defer ui.close();
+            const effects: Ui.Effects = .{ .shadow = mark_look.shadow };
+            ui.box(.{
+                .id = id.child("mark"),
+                .floating = .{ .attach_to = .parent, .anchor = .center_left, .attach_point = .center_left, .offset = .{ end_margin + crossed * travel, 0 }, .z = 1, .capture = false },
+                .decoration = zui_widgets.decorationOf(Ui, mark_look, false),
+                .effects = if (mark_look.shadow != null) &effects else null,
+                .layout = .{ .sizing = .{ .width = .fixed(mark_side), .height = .fixed(mark_look.size[1]) } },
+            });
+        }
+
         fn openControls(self: Self, ui: *Ui, one_above_another: bool) void {
             const direction: zui.Direction = if (one_above_another) .top_to_bottom else .left_to_right;
             ui.open(.{ .layout = .{ .direction = direction, .sizing = .{ .width = .grow }, .child_gap = self.controlGap(ui), .child_alignment = if (one_above_another) .{} else .{ .y = .center } } });
@@ -766,6 +853,61 @@ pub fn Appearance(comptime WidgetsType: type) type {
     };
 }
 
+const MotionSample = struct {
+    started: bool,
+    at_far_end: bool,
+    seen: MotionSampleInputs,
+};
+
+const MotionSampleInputs = struct {
+    style: zui.design.MotionStyle,
+    pace: zui.design.MotionTarget,
+    animations: zui.ReducedMotion,
+};
+
+const sample_marks_of_travel = 5;
+
+fn showsMotionSample(comptime settings: []const Setting) bool {
+    return std.mem.indexOfScalar(Setting, settings, .motion_style) != null or
+        std.mem.indexOfScalar(Setting, settings, .motion_target) != null or
+        std.mem.indexOfScalar(Setting, settings, .reduced_motion) != null;
+}
+
+/// The motion with its pace at `instant` where the degree drops it, as the
+/// environment will once the choice has been passed on.
+fn landingWhereDropped(motion: zui_widgets.Motion, degree: zui.ReducedMotion) zui_widgets.Motion {
+    return switch (motion) {
+        .none => .none,
+        .tween => |options| landing: {
+            var dropped = options;
+            if (degree.drops(options.pace)) dropped.pace = .instant;
+            break :landing .{ .tween = dropped };
+        },
+        .spring => |options| landing: {
+            var dropped = options;
+            if (degree.drops(options.pace)) dropped.pace = .instant;
+            break :landing .{ .spring = dropped };
+        },
+    };
+}
+
+fn animationsDegree(ui: anytype, state: anytype) zui.ReducedMotion {
+    return state.shown(.reduced_motion) orelse systemValue(ui, .reduced_motion, state) orelse .none;
+}
+
+/// The style and the speed of animations do nothing while they are off.
+fn disabledByAnimationsOff(ui: anytype, comptime which: Setting, state: anytype) bool {
+    if (comptime which != .motion_style and which != .motion_target) return false;
+    return animationsDegree(ui, state) == .all;
+}
+
+fn describedWithReason(ui: anytype, comptime which: Setting, state: anytype, description: []const u8, bytes: *[spoken_label_capacity]u8) []const u8 {
+    if (!disabledByAnimationsOff(ui, which, state)) return description;
+    const reason = state.words.animations_are_off;
+    if (description.len == 0) return reason;
+    return std.fmt.bufPrint(bytes, "{s} {s}", .{ description, reason }) catch reason;
+}
+
 const label_capacity = 64;
 const spoken_label_capacity = 256;
 const value_text_width = 96;
@@ -784,13 +926,12 @@ const RowInputs = struct {
     design: usize,
     words: u64,
 
-    fn of(state: anytype, comptime which: Setting) RowInputs {
+    fn of(state: anytype, comptime which: Setting, description: []const u8) RowInputs {
         const factors = state.factors();
         const preferences: zui_design.Preferences = state.preferences orelse .{};
-        const word = wordOf(state, which);
         var words: std.hash.Wyhash = .init(0);
-        words.update(word.label);
-        words.update(word.description);
+        words.update(wordOf(state, which).label);
+        words.update(description);
         return .{
             .text_scale = preferences.text_scale,
             .spacing = @intFromEnum(factors.spacing),

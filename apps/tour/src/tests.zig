@@ -1039,6 +1039,47 @@ test "a degree of reduced motion the user chooses holds through the system's cha
 
 const window_as_tall_as_appearance: [2]f32 = .{ 1440, 4000 };
 
+test "the animations and animation style settings say what each option does, and a chosen Off disables the style and speed with the reason" {
+    const kit = KitFor(FakeRenderer(true, .pixel_grid));
+    var driven: Driven(kit) = .{};
+    try driven.init();
+    defer driven.deinit();
+    const app = driven.tour;
+    driven.driver.viewport = window_as_tall_as_appearance;
+    try driven.chord(.comma);
+    app.screens.settings.section = .appearance;
+    try driven.frames(2);
+    const settings = app.appearance.words.settings;
+    inline for (.{ .motion_style, .motion_target, .reduced_motion }) |which| {
+        inline for (@typeInfo(zui_design.ValueOf(which)).@"enum".fields) |tag| {
+            try testing.expect(!std.mem.eql(u8, "None", @field(@field(settings, @tagName(which)).values, tag.name)));
+        }
+    }
+    try testing.expectEqualStrings("Animation style", settings.motion_style.label);
+    try testing.expectEqualStrings("Instant", settings.motion_style.values.none);
+    try testing.expectEqualStrings("Smooth", settings.motion_style.values.smooth);
+    try testing.expectEqualStrings("Bouncy", settings.motion_style.values.bouncy);
+    try testing.expectEqualStrings("Animation speed", settings.motion_target.label);
+    try testing.expectEqualStrings("Animations", settings.reduced_motion.label);
+    try testing.expectEqualStrings("All", settings.reduced_motion.values.none);
+    try testing.expectEqualStrings("No slow ones", settings.reduced_motion.values.some);
+    try testing.expectEqualStrings("Quick ones only", settings.reduced_motion.values.most);
+    try testing.expectEqualStrings("Off", settings.reduced_motion.values.all);
+
+    var page = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
+    try testing.expect(textOf(page, "Animations"));
+    try testing.expect(textOf(page, "System (All)"));
+    try testing.expect(!(try zui_testing.frame_queries.nodeOf(page, tour.settings_appearance_id.child("motion_style"))).state.disabled);
+    try testing.expect(page.rectOf(tour.settings_appearance_id.child("motion_sample").child("track")) != null);
+
+    app.appearance.write(.reduced_motion, .all);
+    try driven.frames(2);
+    page = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
+    try testing.expect((try zui_testing.frame_queries.nodeOf(page, tour.settings_appearance_id.child("motion_style"))).state.disabled);
+    try testing.expect((try zui_testing.frame_queries.nodeOf(page, tour.settings_appearance_id.child("motion_target"))).state.disabled);
+    try testing.expect(textOf(page, "Animations are off."));
+}
+
 test "Appearance offers the motion style and the animation speed, and a bouncy style loosens the springs" {
     const kit = KitFor(FakeRenderer(true, .pixel_grid));
     var driven: Driven(kit) = .{};
@@ -1050,7 +1091,7 @@ test "Appearance offers the motion style and the animation speed, and a bouncy s
     app.screens.settings.section = .appearance;
     try driven.frames(2);
     const appearance = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
-    try testing.expect(textOf(appearance, "Motion"));
+    try testing.expect(textOf(appearance, "Animation style"));
     try testing.expect(appearance.rectOf(tour.settings_appearance_id.child("motion_style")) != null);
     try testing.expect(appearance.rectOf(tour.settings_appearance_id.child("motion_target")) != null);
 

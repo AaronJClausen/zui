@@ -3394,6 +3394,20 @@ changed and hands back the degree of reduced motion to pass on to the
 environment. Its words are a struct of English you replace a field at a
 time, and a panel that lists a setting twice, or none, fails to compile.
 
+The motion group says what the user will see. "Animations" offers All,
+No slow ones, Quick ones only and Off, which are `reduced_motion`'s
+`none`, `some`, `most` and `all`, and following the system reads "System
+(All)"; the animation style's `none` reads "Instant". While animations
+are off, by the user or by the system, the style and the speed are
+disabled, and their description gives the reason,
+`Words.animations_are_off`. A group that lists a motion setting ends
+with a sample, drawn by `panel` and by `openGroup` alike: a mark that
+crosses a track when pressed or when a motion setting changes, through
+the design's own motion. It never loops, so a settled window asks for no
+frame; it lands at once where the chosen degree drops its pace, holds
+still while animations are off, and is decorative to an assistive
+technology.
+
 `src/settings_page.zig`
 
 ```zig
