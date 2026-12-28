@@ -3195,6 +3195,8 @@ test "a time picker's list shows only the times in view, the nearest scrolled to
     const view = frame.rectOf(list).?;
     const nearest = frame.rectOf(list.indexedChild("time", 39)).?;
     try testing.expect(nearest.y >= view.y and nearest.y + nearest.height <= view.y + view.height + 0.5);
+    const strip = frame.rectOf(list.child("vertical_track")).?;
+    try testing.expectApproxEqAbs(view.x + view.width, strip.x + strip.width, 0.51);
     _ = try driver.pressKeys(&timetable, Timetable.declare, &.{ .down, .down, .numpad_enter });
     try testing.expectEqual(Time{ .hour = 10, .minute = 15 }, timetable.time);
     frame = try driver.frame(&timetable, Timetable.declare, &.{});

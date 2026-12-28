@@ -55,15 +55,14 @@ is a control across its whole width runs beneath it.
 - [x] a sweep of every screen at 480, 640 and 800 units wide finds each
   focusable element and text reachable by scrolling, and a bar on each
   axis that overflows
-- [ ] no area scrolls without a bar, but where its call site says why
+- [x] no area scrolls without a bar, but where its call site says why
 - [ ] the owner's look at each place in the table
 
 **Waits for** `16-defects:101-scrollbar-look`.
 
 **Spec.** §8.3, §19.2.
 
-**Status.** Built; the owner's look remains, and two areas in zui's
-modules, below.
+**Status.** Built; the owner's look remains.
 
 *Done.* `Shell.scrollPane` and `Shell.scrollingCard` (`kit.zig`) open a
 pane with a bar on each axis it scrolls, and every pane of the tour that
@@ -75,7 +74,9 @@ but the rail's rows, which run beneath it. The telemetry log scrolls
 both ways, as wide as the longest line kept. `codeView` has a bar along
 its bottom, beside the gutter, and room beneath its last line; it is as
 wide as the widest line it has shown, since it does not measure the
-lines out of view.
+lines out of view. The time picker's list has a bar; `zui_debug`'s
+inspector has none, since it draws with no widgets, and its call site
+says so.
 
 *Measured.* `apps/tour/src/reach_tests.zig` declares every screen, and
 the sections, tabs and selections inside them, at 480, 640 and 800 units
@@ -90,13 +91,8 @@ than the window, whose height nothing scrolls.
 *Remains.*
 
 - The owner's look at each place in the table.
-- The time picker's list (`core/zui_widgets_data/`) and the inspector
-  (`core/zui_debug/`) scroll with no bar, and neither says why, so the
-  second box is not ticked. Every area of the tour meets it.
-- A table's last row in view still lies beneath its sideways strip, and
-  its rows still end 24 short of the edge rather than `scrollbarRoom`
-  (`core/zui_widgets_data/zui_widgets_data.zig`, `table`).
 - The times beneath a `timeline` reach about 5 units past its box; the
   Schedule pads its last row for them.
 - The room for a sideways strip is read from the last frame's
-  rectangles, so it comes a frame after the overflow.
+  rectangles, so it comes a frame after the overflow
+  (`16-defects:100-last-frame-sizes`).

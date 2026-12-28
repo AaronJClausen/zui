@@ -2531,6 +2531,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .semantics = .{ .role = .list_box, .label = "Times" },
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(time_list_width * ui.environment().text_scale), .height = .fixed(view_height) } },
             });
+            const times_id = list_id.child("times");
+            ui.open(.{ .id = times_id, .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .grow } } });
             visible.spaceBefore(ui);
             const keyboard_on_rows = ui.focused(list_id) and ui.focusVisible();
             for (visible.first..visible.last) |index| {
@@ -2555,6 +2557,8 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 ui.close();
             }
             visible.spaceAfter(ui);
+            ui.close();
+            self.widgets.scrollbar(ui, list_id, times_id, .y, .{});
             ui.close();
             return chosen;
         }

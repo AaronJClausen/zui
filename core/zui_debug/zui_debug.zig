@@ -455,6 +455,8 @@ pub fn Inspector(comptime Ui: type) type {
                 .decoration = .{ .background = self.theme.background },
                 .floating = .{ .attach_to = .root, .anchor = .top_right, .attach_point = .top_right, .z = std.math.maxInt(i16), .stack = .frame },
                 .clip = .both,
+                // Without a bar, since this module draws with no widgets and
+                // what its panel shows takes no pointer.
                 .scroll = .{},
             });
             self.heading(ui, "Diagnostics");

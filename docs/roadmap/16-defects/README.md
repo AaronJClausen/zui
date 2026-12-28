@@ -90,7 +90,7 @@ slices it then.
 | `16-defects:98-steady-corners` A part's corners hold still while its children change | waiting on the owner: built; the look at menus, dropdown lists and cards as the pointer and the selection move |
 | `16-defects:99-first-frame-placement` An overlay opens where it will stay | not started |
 | `16-defects:100-last-frame-sizes` Nothing on a fresh screen moves a frame late | not started; waits on `16-defects:99-first-frame-placement` and `11-polish:95-shared-column-track` |
-| `16-defects:102-scroll-areas` Everything can be reached in a narrow window, by a fitting scrollbar | not started |
+| `16-defects:102-scroll-areas` Everything can be reached in a narrow window, by a fitting scrollbar | waiting on the owner |
 | `16-defects:103-uncheck-transition` A toggle turns off as smoothly as it turns on | waiting on the owner: built; the look at the checkbox, chip, radio option and switch turning off, in the review or the tour |
 | `16-defects:104-checkbox-check` A checked box shows a check | waiting on the owner: built; the look at the checkbox's check in the review |
 | `16-defects:105-manifests-table` The manifests' table sorts by what it shows, and sits clear of the tree | not started |
