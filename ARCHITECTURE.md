@@ -345,7 +345,8 @@ What exists today, by stage:
   `Border.between_children`, and images' tint and corner radius in the
   `image` command, which every renderer draws and the renderer suite
   checks; the floating options, targets declared later,
-  `Floating.capture` and `Floating.clip`; right-to-left layout,
+  `Floating.capture`, `Floating.clip` and `Floating.beside`, the side a
+  floating element takes chosen by the layout; right-to-left layout,
   `Layout.mirrored` inherited from the environment's direction and
   `Direction.right_to_left`; wrapping rows, `ui.wrapChildren()` behind
   `features.flex_wrap`; and width tracks, `ui.shareWidth()`, by which

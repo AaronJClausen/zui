@@ -1678,10 +1678,165 @@ pub fn targetOf(comptime Ui: type, frame: *const Ui.Frame, floating: Ui.Index) ?
 
 const PlacedTargets = enum { earlier_targets, all_targets };
 
+const PhysicalSide = enum {
+    below,
+    above,
+    left,
+    right,
+
+    fn of(side: style.Side, mirrored: bool) PhysicalSide {
+        return switch (side) {
+            .below => .below,
+            .above => .above,
+            .leading => if (mirrored) .right else .left,
+            .trailing => if (mirrored) .left else .right,
+        };
+    }
+
+    fn axis(self: PhysicalSide) Axis {
+        return if (self == .below or self == .above) .y else .x;
+    }
+
+    fn isAfterTarget(self: PhysicalSide) bool {
+        return self == .below or self == .right;
+    }
+};
+
+/// A span along one axis.
+const Span = struct {
+    start: f32,
+    length: f32,
+
+    fn end(self: Span) f32 {
+        return self.start + self.length;
+    }
+
+    fn holds(self: Span, other: Span) bool {
+        return other.start >= self.start - tolerance and other.end() <= self.end() + tolerance;
+    }
+
+    /// How far `other` moves to lie in this span; one longer than it keeps
+    /// its start in it, or its end when `keeps_end`.
+    fn shiftInto(self: Span, other: Span, keeps_end: bool) f32 {
+        const latest = self.end() - other.length;
+        const moved = if (keeps_end) smaller(larger(other.start, self.start), latest) else larger(smaller(other.start, latest), self.start);
+        return moved - other.start;
+    }
+};
+
+/// Where a floating element may go beside its target, in the lengths of the
+/// frame being placed.
+const Surroundings = struct {
+    target: [2]Span,
+    stage: [2]Span,
+    size: [2]f32,
+    gap: [2]f32,
+    steps: [2]Steps,
+
+    fn overrun(self: *const Surroundings, side: PhysicalSide) f32 {
+        const a = @intFromEnum(side.axis());
+        const room = if (side.isAfterTarget()) self.stage[a].end() - self.target[a].end() else self.target[a].start - self.stage[a].start;
+        return self.size[a] + self.gap[a] - room;
+    }
+
+    fn hasRoom(self: *const Surroundings, side: PhysicalSide) bool {
+        return self.overrun(side) <= tolerance;
+    }
+
+    fn fitsAcross(self: *const Surroundings, side: PhysicalSide) bool {
+        const across = @intFromEnum(side.axis().other());
+        return self.size[across] <= self.stage[across].length + tolerance;
+    }
+
+    fn sideTaken(self: *const Surroundings, sides: []const style.Side, mirrored: bool) PhysicalSide {
+        for (sides) |logical| {
+            const side: PhysicalSide = .of(logical, mirrored);
+            if (self.hasRoom(side) and self.fitsAcross(side)) return side;
+        }
+        var least: PhysicalSide = .of(sides[0], mirrored);
+        for (sides) |logical| {
+            const side: PhysicalSide = .of(logical, mirrored);
+            if (self.hasRoom(side)) return side;
+            if (self.overrun(side) < self.overrun(least)) least = side;
+        }
+        return least;
+    }
+
+    fn aligned(self: *const Surroundings, axis: Axis, alignment: style.Alignment) Span {
+        const a = @intFromEnum(axis);
+        const free = self.target[a].length - self.size[a];
+        return .{ .start = self.target[a].start + self.steps[a].floor(free * alignment.fraction()), .length = self.size[a] };
+    }
+};
+
+/// Rewrites the anchor, the attach point and the offset of `config` to the
+/// place it takes beside its target. Positions are physical, so mirroring has
+/// nothing left to reflect.
+fn takePlaceBeside(config: *style.Floating, target_position: [2]f32, target_size: [2]f32, size: [2]f32, viewport: [2]f32, mirrored: bool, steps: [2]Steps, comptime grid: Grid) void {
+    const beside = &config.beside.?;
+    var at: [2]f32 = beside.at orelse .{ 0, 0 };
+    var short_by: [2]f32 = @splat(beside.short_by);
+    var around: Surroundings = .{ .target = undefined, .stage = undefined, .size = size, .gap = @splat(beside.gap), .steps = steps };
+    for (0..2) |a| {
+        var margin = beside.margin;
+        if (grid == .rounded) {
+            margin = steps[a].round(margin);
+            at[a] = steps[a].round(at[a]);
+            short_by[a] = steps[a].round(short_by[a]);
+            around.gap[a] = steps[a].round(around.gap[a]);
+        }
+        around.target[a] = .{ .start = target_position[a] + at[a], .length = if (beside.at == null) target_size[a] else 0 };
+        around.stage[a] = .{ .start = margin, .length = steps[a].floor(viewport[a]) - 2 * margin };
+    }
+
+    const side = around.sideTaken(beside.sides.slice(), mirrored);
+    const own = @intFromEnum(side.axis());
+    const across_axis = side.axis().other();
+    const across = @intFromEnum(across_axis);
+    const declared: style.Alignment = if (across_axis == .x and mirrored) beside.alignment.opposite() else beside.alignment;
+    const flipped = declared.opposite();
+    const stage_across = around.stage[across];
+    const alignment = if (stage_across.holds(around.aligned(across_axis, declared)))
+        declared
+    else if (stage_across.holds(around.aligned(across_axis, flipped)) or (beside.at != null and hasMoreRoom(flipped, around.target[across].start, stage_across)))
+        flipped
+    else
+        declared;
+
+    const toward_far: f32 = if (side.isAfterTarget()) 1 else -1;
+    const own_start = if (side.isAfterTarget()) around.target[own].end() + around.gap[own] else around.target[own].start - around.gap[own] - size[own];
+    var offset: [2]f32 = at;
+    offset[own] += toward_far * (around.gap[own] - short_by[own]);
+    if (beside.slide) {
+        offset[own] += around.stage[own].shiftInto(.{ .start = own_start, .length = size[own] }, own == 0 and mirrored);
+        offset[across] += stage_across.shiftInto(around.aligned(across_axis, alignment), across == 0 and mirrored);
+    }
+
+    var anchor: [2]style.Alignment = @splat(alignment);
+    anchor[own] = if (side.isAfterTarget()) .start else .end;
+    var attach_point = anchor;
+    attach_point[own] = anchor[own].opposite();
+    config.anchor = .of(anchor);
+    config.attach_point = if (beside.at == null) .of(attach_point) else .top_left;
+    config.offset = offset;
+}
+
+/// Whether running from `point` as `alignment` does has more room than
+/// running the other way.
+fn hasMoreRoom(alignment: style.Alignment, point: f32, stage: Span) bool {
+    const after = stage.end() - point;
+    const before = point - stage.start;
+    return switch (alignment) {
+        .start => after > before,
+        .center => false,
+        .end => before > after,
+    };
+}
+
 /// Returns false when the target comes later; it is then placed against its
 /// parent.
 fn placeFloating(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, comptime placed: PlacedTargets, comptime placing: Placing) bool {
-    const config = frame.floatingOf(floating);
+    const config = &frame.floatings[frame.floating_index[floating]];
     const parent = frame.parent[floating];
     var placed_against_target = true;
     var target_position: [2]f32 = .{ 0, 0 };
@@ -1696,6 +1851,10 @@ fn placeFloating(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, compti
         target_position = frame.position[target];
         target_size = frame.size[target];
         if (placing.grid == .rounded) target_is_early = isHalfAStepEarly(Ui, frame, target);
+    }
+    if (config.beside != null) {
+        const mirrored = placing.may_mirror and frame.flags[parent].mirrored;
+        @call(.never_inline, takePlaceBeside, .{ config, target_position, target_size, frame.size[floating], frame.params.viewport, mirrored, @as([2]Steps, .{ .of(frame, .x), .of(frame, .y) }), placing.grid });
     }
     const attach = config.attach_point.fractions();
     const anchor = config.anchor.fractions();
@@ -1715,7 +1874,7 @@ fn placeFloating(comptime Ui: type, frame: *Ui.Frame, floating: Ui.Index, compti
         frame.flags[floating].half_a_step_early_x = is_early[0];
         frame.flags[floating].half_a_step_early_y = is_early[1];
     }
-    if (placing.may_mirror and frame.flags[parent].reversed) {
+    if (placing.may_mirror and frame.flags[parent].reversed and config.beside == null) {
         frame.position[floating][0] = 2 * target_position[0] + target_size[0] - frame.position[floating][0] - frame.size[floating][0];
     }
     return placed_against_target;

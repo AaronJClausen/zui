@@ -638,6 +638,14 @@ pub const Alignment = enum(u8) {
             .end => 1,
         };
     }
+
+    pub fn opposite(self: Alignment) Alignment {
+        return switch (self) {
+            .start => .end,
+            .center => .center,
+            .end => .start,
+        };
+    }
 };
 
 pub const Alignment2 = struct {
@@ -1027,6 +1035,11 @@ pub const AnchorPoint = enum(u4) {
     bottom_center,
     bottom_right,
 
+    /// The point at one alignment across and another down.
+    pub fn of(alignments: [2]Alignment) AnchorPoint {
+        return @enumFromInt(@intFromEnum(alignments[0]) + 3 * @intFromEnum(alignments[1]));
+    }
+
     /// The point's position within a box, as fractions of its width and height.
     pub fn fractions(self: AnchorPoint) [2]f32 {
         const index = @intFromEnum(self);
@@ -1067,6 +1080,103 @@ pub const Stack = enum(u8) {
     frame,
 };
 
+/// A side of a box in the reading direction: `leading` is where a line
+/// starts, the right one right to left.
+pub const Side = enum(u8) {
+    below,
+    above,
+    leading,
+    trailing,
+
+    pub fn opposite(self: Side) Side {
+        return switch (self) {
+            .below => .above,
+            .above => .below,
+            .leading => .trailing,
+            .trailing => .leading,
+        };
+    }
+};
+
+/// The sides of its target a floating element may take, in the order it
+/// tries them.
+///
+/// ```zig
+/// .sides = .around(.below), // below, above, trailing, leading
+/// .sides = .of(&.{ .above, .below }), // never beside it
+/// ```
+pub const Sides = struct {
+    order: [most]Side,
+    count: u8,
+
+    pub const most = @typeInfo(Side).@"enum".fields.len;
+
+    /// These sides alone, each once.
+    pub fn of(comptime sides: []const Side) Sides {
+        const order = comptime order: {
+            if (sides.len == 0) @compileError("zui: Sides.of() needs at least one side");
+            var order: [most]Side = @splat(sides[0]);
+            for (sides, 0..) |side, index| {
+                if (std.mem.indexOfScalar(Side, sides[0..index], side) != null) @compileError("zui: Sides.of() takes each side once, got ." ++ @tagName(side) ++ " twice");
+                order[index] = side;
+            }
+            break :order order;
+        };
+        return .{ .order = order, .count = sides.len };
+    }
+
+    /// `first`, its opposite, then the two across it: trailing before
+    /// leading, and below before above.
+    pub fn around(first: Side) Sides {
+        const across: [2]Side = switch (first) {
+            .below, .above => .{ .trailing, .leading },
+            .leading, .trailing => .{ .below, .above },
+        };
+        return .{ .order = .{ first, first.opposite(), across[0], across[1] }, .count = most };
+    }
+
+    pub fn slice(self: *const Sides) []const Side {
+        return self.order[0..self.count];
+    }
+};
+
+/// Places a floating element on whichever side of its target the layout
+/// finds room for it in the viewport, in the frame it is first declared.
+///
+/// It takes the first of `sides` with room for it whose length along the
+/// viewport it fits, else the first with room, else the one it runs over
+/// least. It then lines up with its target by `alignment`, or by the
+/// opposite edges where only those keep it whole.
+///
+/// ```zig
+/// ui.open(.{ .id = list, .floating = .{ .attach_to = .{ .element = field }, .beside = .{ .gap = 4, .margin = 8 } } });
+///
+/// // A context menu at the pointer.
+/// ui.open(.{ .id = menu, .floating = .{ .attach_to = .root, .beside = .{ .sides = .of(&.{ .below, .above }), .at = app.menu_point, .margin = 8 } } });
+/// ```
+pub const Beside = struct {
+    sides: Sides = .around(.below),
+    /// Along the side it takes; beside its target, `start` is the top.
+    alignment: Alignment = .start,
+    /// Between it and its target.
+    gap: f32 = 0,
+    /// Kept between it and the viewport's edges.
+    margin: f32 = 0,
+    /// Moves it onto the viewport where it would still leave it. One longer
+    /// than the viewport keeps its top and its leading edge in view.
+    slide: bool = true,
+    /// A point right and down from the target's top-left corner that stands
+    /// for the target, as the pointer does for a context menu. At a point it
+    /// also runs the other way where neither way has room but that has more.
+    at: ?[2]f32 = null,
+    /// How far short of its place it is drawn, toward its target: what is
+    /// left of its entrance.
+    short_by: f32 = 0,
+    /// Its transform's origin becomes the point of it that meets its target,
+    /// so it grows from the side it took.
+    grows_from_target: bool = false,
+};
+
 /// An element placed against another box, outside its parent's flow. It
 /// takes no space and starts a stacking context, painted by `z`: above for
 /// positive, beneath for negative, in order at 0. It escapes clips unless
@@ -1078,6 +1188,9 @@ pub const Floating = struct {
     /// ...on this point of the box it attaches to.
     attach_point: AnchorPoint = .top_left,
     offset: [2]f32 = .{ 0, 0 },
+    /// Lets the layout choose `anchor`, `attach_point` and `offset`, which
+    /// are ignored as declared and hold its choice in the finished frame.
+    beside: ?Beside = null,
     z: i16 = 1,
     /// False lets the pointer through to whatever lies beneath, as a
     /// tooltip should; interactive elements inside it still take it.

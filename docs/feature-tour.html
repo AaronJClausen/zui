@@ -1232,15 +1232,14 @@ fn board(app: *App, ui: *Ui) void {
       <article class="feature" id="floating" data-title="Floating elements">
         <div class="feature-head"><h3>Floating elements in paint layers</h3><span class="pill shipped">Shipped</span></div>
         <p>A floating element takes no space in its parent's flow. It attaches to its parent, the viewport, or any element in the frame, declared before or after it, by matching an anchor point on itself to a point on the target, plus an offset. It paints by its <code class="z">z</code> in the <a href="#stacking-contexts">stacking context</a> around it, escaping the clips in between, or with <code class="z">.clip = .target</code> cut off where its target's children are, so a badge on a row scrolls out of sight with the row. It takes the pointer from whatever it covers, unless <code class="z">.capture = false</code> lets the pointer through, as a tooltip should. Tooltips, popups, menus and dialogs are all built this way.</p>
+        <p>What opens beside something else names the sides it may take with <code class="z">.beside</code>, and the layout picks the first with room in the viewport, flips its alignment or slides it to keep it whole, and does so in the frame it opens, so it never jumps. <code class="z">.at</code> puts it at a point instead, as a context menu is at the pointer. <code class="z">.short_by</code> and <code class="z">.grows_from_target</code> let it slide and grow in from the side it took.</p>
 <script type="text/x-zig" data-file="src/ui/tooltips.zig">
 fn tooltipFor(ui: *Ui, target: zui.Id, content: []const u8) void {
     if (!ui.hovered(target)) return;
     ui.open(.{
         .floating = .{
             .attach_to = .{ .element = target },
-            .anchor = .top_center,
-            .attach_point = .bottom_center,
-            .offset = .{ 0, 6 },
+            .beside = .{ .alignment = .center, .gap = 6, .margin = 8 },
             .z = 50,
             .capture = false,
         },
@@ -1255,7 +1254,7 @@ fn contextMenu(app: *App, ui: *Ui) void {
     const menu = app.context_menu orelse return;
     ui.open(.{
         .id = .of("context_menu"),
-        .floating = .{ .attach_to = .root, .offset = menu.position, .z = 120 },
+        .floating = .{ .attach_to = .root, .beside = .{ .sides = .of(&.{ .below, .above }), .at = menu.position, .margin = 8 }, .z = 120 },
         .layout = .{ .direction = .top_to_bottom, .padding = .all(4) },
         .decoration = .{ .background = .rgb(0x262634), .corner_radius = .all(6) },
     });

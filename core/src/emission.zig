@@ -735,6 +735,7 @@ fn Emitter(comptime Ui: type) type {
             var transform_ends: if (Ui.draws_transforms) TransformEnds else void = if (Ui.draws_transforms) .{ .reopened = layer.reopened } else {};
             if (effects) |declared| if (declared.transform) |*transform| {
                 if (comptime Ui.draws_transforms) {
+                    if (floating) self.growFromTarget(element, effect_index);
                     const begun = self.beginTransform(element, bounds, transform, effect_index, parent.space, layer.z, outer_clip);
                     outer_clip = begun.clip;
                     space = begun.space;
@@ -933,6 +934,13 @@ fn Emitter(comptime Ui: type) type {
             const diagnostics = &self.frame.diagnostics;
             diagnostics.exceeded.insert(.exit_ghost_commands);
             if (diagnostics.first_dropped_id == 0) diagnostics.first_dropped_id = element_id;
+        }
+
+        /// Sets it in the frame, where a ghost and a reopened transform read it.
+        fn growFromTarget(self: *Self, floating: Ui.Index, effect_index: u32) void {
+            const config = self.frame.floatingOf(floating);
+            const beside = config.beside orelse return;
+            if (beside.grows_from_target) self.frame.effects[effect_index].transform.?.origin = config.anchor.fractions();
         }
 
         const TransformBegun = struct { clip: style.Rect, space: u32 };

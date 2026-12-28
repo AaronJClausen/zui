@@ -46,6 +46,8 @@ const compile_error_cases = [_]struct { name: []const u8, expected_error: []cons
     .{ .name = "renderer_render_thread_not_bool", .expected_error = "zui: renderer_render_thread_not_bool.Renderer.zui_render_thread must be a bool, found comptime_int" },
     .{ .name = "renderer_commands_wrong_type", .expected_error = "zui: renderer_commands_wrong_type.Renderer.zui_commands must be a zui.CommandSet, found struct { comptime @EnumLiteral() = .gradient, comptime @EnumLiteral() = .shadow }" },
     .{ .name = "gpu_not_a_struct", .expected_error = "zui: a GPU backend must be a struct type, got u8" },
+    .{ .name = "sides_of_none", .expected_error = "zui: Sides.of() needs at least one side" },
+    .{ .name = "sides_repeated", .expected_error = "zui: Sides.of() takes each side once, got .below twice" },
     .{ .name = "gpu_not_given_vocabulary", .expected_error = "zui: checkGpu takes the GPU contract's vocabulary, zui_gpu, as its second argument, got u8" },
     .{ .name = "gpu_missing_start", .expected_error = "zui: gpu_missing_start.Backend does not implement zui.Gpu: missing `zuiStart`" },
     .{ .name = "gpu_start_wrong_signature", .expected_error = "zui: gpu_start_wrong_signature.Backend.zuiStart must be fn (*gpu_start_wrong_signature.Backend, std.mem.Allocator, *const zui_gpu.StartOptions) zui_gpu.StartError!void, found fn (*gpu_start_wrong_signature.Backend) void" },

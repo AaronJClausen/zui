@@ -1282,6 +1282,13 @@ pointer from whatever it covers, unless `.capture = false` lets the
 pointer through, as a tooltip should. Tooltips, popups, menus and
 dialogs are all built this way.
 
+What opens beside something else names the sides it may take with
+`.beside`, and the layout picks the first with room in the viewport,
+flips its alignment or slides it to keep it whole, and does so in the
+frame it opens, so it never jumps. `.at` puts it at a point instead, as
+a context menu is at the pointer. `.short_by` and `.grows_from_target`
+let it slide and grow in from the side it took.
+
 `src/ui/tooltips.zig`
 
 ```zig
@@ -1290,9 +1297,7 @@ fn tooltipFor(ui: *Ui, target: zui.Id, content: []const u8) void {
     ui.open(.{
         .floating = .{
             .attach_to = .{ .element = target },
-            .anchor = .top_center,
-            .attach_point = .bottom_center,
-            .offset = .{ 0, 6 },
+            .beside = .{ .alignment = .center, .gap = 6, .margin = 8 },
             .z = 50,
             .capture = false,
         },
@@ -1307,7 +1312,7 @@ fn contextMenu(app: *App, ui: *Ui) void {
     const menu = app.context_menu orelse return;
     ui.open(.{
         .id = .of("context_menu"),
-        .floating = .{ .attach_to = .root, .offset = menu.position, .z = 120 },
+        .floating = .{ .attach_to = .root, .beside = .{ .sides = .of(&.{ .below, .above }), .at = menu.position, .margin = 8 }, .z = 120 },
         .layout = .{ .direction = .top_to_bottom, .padding = .all(4) },
         .decoration = .{ .background = .rgb(0x262634), .corner_radius = .all(6) },
     });

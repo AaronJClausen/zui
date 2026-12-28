@@ -369,6 +369,9 @@ pub const MeasureKey = style.MeasureKey;
 pub const BreakSink = text.BreakSink;
 pub const Scroll = style.Scroll;
 pub const Floating = style.Floating;
+pub const Beside = style.Beside;
+pub const Side = style.Side;
+pub const Sides = style.Sides;
 pub const AttachTo = style.AttachTo;
 pub const FloatingClip = style.FloatingClip;
 pub const Stack = style.Stack;
@@ -404,6 +407,7 @@ test {
     _ = @import("tests/styles.zig");
     _ = @import("tests/segmentation.zig");
     _ = @import("tests/mirroring.zig");
+    _ = @import("tests/beside.zig");
     _ = @import("tests/wrapping.zig");
     _ = @import("tests/tracks.zig");
     _ = @import("tests/scrolling.zig");

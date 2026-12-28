@@ -1268,8 +1268,10 @@ pub const RecordedServiceCall = struct {
   Pointer events over a popup arrive in the window's layout units. Where
   it is false, as in a browser or a terminal, the popup stays a layer,
   and the core flips and slides it inside the viewport by the same
-  `adjust`. A host that closes a grabbing popup, on a press outside it
-  or for its own reasons, sends `popup_closed`, which `dismissed(id)`
+  `adjust`. That part needs no window system and is built, for every
+  floating element, as `Floating.beside` (§8.4): its sides and its
+  `slide`. A host that closes a grabbing popup, on a press outside it or
+  for its own reasons, sends `popup_closed`, which `dismissed(id)`
   reports (§11.3). The application's code is the same either way.
   *(Planned: `21-windowing:02-popup-surfaces`.)*
 - **Pointer lock.** `locked` holds the pointer where it is and hides it;
@@ -1814,6 +1816,7 @@ pub fn releasePlace(self: *Self) void                // what this frame changes 
     .anchor = .top_center,           // this point of the floating element
     .attach_point = .bottom_center,  // goes on this point of the target
     .offset = .{ 0, 4 },             // layout units, after anchoring
+    .beside = null,                  // or a side the layout chooses, in place of the three above
     .z = 1,                          // order in its stacking context; its content is 0
     .capture = true,                 // false: the pointer passes through
     .clip = .none,                   // .target: clipped to the attach target's clip
@@ -1829,6 +1832,34 @@ pub fn releasePlace(self: *Self) void                // what this frame changes 
   of its track is as far from that end.
 - **`grow` and `percent`** resolve against the viewport for `.root`, and
   against the parent otherwise.
+- **`.beside` lets the layout choose its side,** in the frame it is
+  declared, since pass 6 knows its size, its target's place and the
+  viewport:
+  ```zig
+  .beside = .{
+      .sides = .around(.below),    // tried in order: below, above, trailing, leading; or .of(&.{ .above, .below })
+      .alignment = .start,         // along the side it takes
+      .gap = 4,                    // from its target
+      .margin = 8,                 // from the viewport's edges
+      .slide = true,               // moves onto the viewport where it would still leave it
+      .at = null,                  // a point of the target, from its top left, that stands for it
+      .short_by = 0,               // how far short of its place it is drawn while it enters
+      .grows_from_target = false,  // its transform's origin is where it meets its target
+  },
+  ```
+  It takes the first side with room for it whose length along the
+  viewport it fits; else the first with room; else the one it runs over
+  least. There it lines up by `alignment`, or by the opposite edges
+  where only those keep it whole, and then slides. One longer than the
+  viewport keeps its top and its leading edge in view. `leading` and
+  `trailing` follow the reading direction, and so does `alignment` above
+  and below. At a point, a target of no size, it also runs the other way
+  where neither way has room but that one has more. `anchor`,
+  `attach_point` and `offset` as declared are ignored, and hold the
+  layout's choice in the finished frame, from which emission takes the
+  origin it grows from. `Sides.of` of no side, or of one twice, is a
+  compile error, as
+  `"zui: Sides.of() takes each side once, got .below twice"`.
 - **An element target may be declared later.** A floating subtree whose
   target comes later is placed against its parent in pass 6, then placed
   again, with its subtree (`index..subtree_end`, contiguous), once pass
