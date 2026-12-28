@@ -655,6 +655,7 @@ pub fn Using(comptime kit: type) type {
                         .background = if (occupant != null and ui.hovered(row_id)) colors.get(.secondary_container) else null,
                         .border = if (focus_shown) .{ .color = shell.tokens.colors.get(.focused).get(.focus), .widths = .all(2) } else null,
                         .corner_radius = .all(4),
+                        .nested_corners = .{ .lead = .itself, .painted_at_rest = false },
                     },
                 });
                 defer ui.close();

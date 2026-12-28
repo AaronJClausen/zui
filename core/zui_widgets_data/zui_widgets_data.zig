@@ -14,6 +14,7 @@ const std = @import("std");
 const zui = @import("zui");
 const zui_widgets = @import("zui_widgets");
 const decorationOf = zui_widgets.decorationOf;
+const decorationOfSelected = zui_widgets.decorationOfSelected;
 const faded = zui_widgets.faded;
 const focusShown = zui_widgets.focusShown;
 const singleLine = zui_widgets.singleLine;
@@ -599,7 +600,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .id = row_id,
                     .interactive = true,
                     .semantics = .{ .role = .option, .label = options.label(node), .state = .{ .selected = selected, .expanded = .of(if (children.len != 0) expanded else null) } },
-                    .decoration = decorationOf(Ui, look, keyboard_on_rows and state.keyboard_key == key),
+                    .decoration = if (selected) decorationOfSelected(Ui, look, self.widgets.style(ui, .tree_row, .idle), keyboard_on_rows and state.keyboard_key == key) else decorationOf(Ui, look, keyboard_on_rows and state.keyboard_key == key),
                     .layout = .{
                         .sizing = .{ .width = .grow, .height = .fixed(look.size[1]) },
                         .padding = .{ .left = look.padding.left + indent, .right = look.padding.right },
@@ -1059,7 +1060,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 .interactive = true,
                 .cursor = .pointer,
                 .semantics = .{ .role = .option, .label = command.label, .state = .{ .selected = selected } },
-                .decoration = .{ .background = look.background, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
+                .decoration = .{ .background = look.background, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape, .nested_corners = if (selected) self.widgets.style(ui, .command_palette_result, .idle).nested_corners else look.nested_corners },
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fitBetween(look.size[1], std.math.inf(f32)) }, .padding = .{ .left = look.padding.left, .right = look.padding.right }, .child_gap = look.gap, .child_alignment = .{ .y = .center } },
             });
             ui.open(.{ .layout = .{ .sizing = .{ .width = .grow }, .child_alignment = .{ .y = .center } } });
@@ -1306,7 +1307,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                     .label = "Lightness and chroma",
                     .value = .{ .text = std.fmt.bufPrint(&value_buffer, "Lightness {d:.0}%, chroma {d:.3}", .{ picked.lightness * 100, picked.chroma }) catch "" },
                 },
-                .decoration = .{ .border = if (focusShown(ui, plane_id)) plane.focus_ring else plane.border, .corner_radius = plane.corner_radius, .corner_shape = plane.corner_shape },
+                .decoration = .{ .border = if (focusShown(ui, plane_id)) plane.focus_ring else plane.border, .corner_radius = plane.corner_radius, .corner_shape = plane.corner_shape, .nested_corners = plane.nested_corners },
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(plane.size[0]), .height = .fixed(plane.size[1]) } },
             });
             for (0..plane_rows) |row| {
@@ -1964,7 +1965,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                         .disabled = !choosable,
                         .cursor = if (choosable) .pointer else null,
                         .semantics = .{ .role = .option, .label = text, .state = .{ .selected = value == shown_value } },
-                        .decoration = decorationOf(Ui, look, keyboard_on_cells and value == state.picker_cursor),
+                        .decoration = if (value == shown_value) decorationOfSelected(Ui, look, self.widgets.style(ui, .calendar_day, .idle), keyboard_on_cells and value == state.picker_cursor) else decorationOf(Ui, look, keyboard_on_cells and value == state.picker_cursor),
                         .layout = .{ .sizing = .{ .width = .fixed(side * 7 / @as(f32, @floatFromInt(columns))), .height = .fixed(height / @as(f32, @floatFromInt(rows))) }, .child_alignment = .{ .x = .center, .y = .center } },
                     });
                     centeredText(ui, text, singleLine(look.text), .both);
@@ -2004,6 +2005,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             const look = self.widgets.style(ui, part, day_state);
             const pointed_in_range = in_range and (day_state == .hovered or day_state == .pressed);
             var decoration = decorationOf(Ui, if (pointed_in_range) self.widgets.style(ui, .calendar_day, day_state) else look, keyboard_here);
+            if (range_ends) decoration.nested_corners = self.widgets.style(ui, .calendar_day, .idle).nested_corners;
             if (in_range and !pointed_in_range) decoration.background = null;
             if (in_range and !keyboard_here) decoration.border = null;
             if (dimmed) if (decoration.background) |fill| {

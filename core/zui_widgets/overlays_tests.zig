@@ -1759,7 +1759,8 @@ test "a list's items take their own role's radius in the list's shape, and the l
                 const item = skin.zuiStyle(item_part, state, &.{});
                 try testing.expectEqual(resolved.corner_radii.get(.control), item.corner_radius);
                 try testing.expectEqual(list.corner_shape, item.corner_shape);
-                try testing.expectEqual(null, item.nested_corners);
+                const expected: ?zui.NestedCorners = if (item_part == .command_palette_result_selected) null else .{ .lead = .itself, .painted_at_rest = false };
+                try testing.expectEqual(expected, item.nested_corners);
             };
         }
     };
@@ -1813,7 +1814,7 @@ fn expectConcentricAtTopLeft(outer: zui.Rect, outer_radius: f32, outer_shape: zu
     try testing.expectApproxEqAbs(across, diagonal_gap, 0.5);
 }
 
-test "each nested pair keeps the gap at its corner's 45° point that its sides keep, at every corner size and shape, spacing and text size: a list and its items, a container and its children, a focus ring and its list" {
+test "each nested pair keeps the gap at its corner's 45° point that its sides keep, at every corner size and shape, spacing and text size: a container and its children, while a menu keeps its declared corners around its focused item" {
     var fixture: Fixture(NestingUi) = .{};
     try fixture.init();
     defer fixture.deinit();
@@ -1845,15 +1846,40 @@ test "each nested pair keeps the gap at its corner's 45° point that its sides k
         try testing.expectEqual(panel.payload.rectangle.corner_radius, frame.drawnCornerRadius(panel_index));
         const panel_shape = panel.payload.rectangle.corner_shape;
         try testing.expectEqual(shape.drawnAt(frame.drawnCornerRadius(panel_index), panel_rect), panel_shape);
-        try expectConcentricAtTopLeft(panel_rect, frame.drawnCornerRadius(panel_index).top_left, panel_shape, frame.inspect(item_index).rect, frame.drawnCornerRadius(item_index).top_left, drawnShapeOf(frame, item_index, shape));
-
-        const ring = commandOf(frame, first_item, .border).?;
-        try expectConcentricAtTopLeft(panel.bounds, panel.payload.rectangle.corner_radius.top_left, panel_shape, ring.bounds, ring.payload.border.corner_radius.top_left, ring.payload.border.corner_shape);
+        const item_rect = frame.inspect(item_index).rect;
+        const held_clear = shape.radiusClearing(item_rect.x - panel_rect.x, item_rect.y - panel_rect.y);
+        const declared = @min(resolved.corner_radii.get(.popup).top_left, held_clear);
+        try testing.expectApproxEqAbs(shape.radiusIn(.all(declared), panel_rect).top_left, frame.drawnCornerRadius(panel_index).top_left, 0.01);
 
         const card_index = frame.lookup(ConcentricScreen.card.hash).?;
         const button_index = frame.lookup(ConcentricScreen.first_button.hash).?;
         try expectConcentricAtTopLeft(frame.inspect(card_index).rect, frame.drawnCornerRadius(card_index).top_left, drawnShapeOf(frame, card_index, shape), frame.inspect(button_index).rect, frame.drawnCornerRadius(button_index).top_left, drawnShapeOf(frame, button_index, shape));
     };
+}
+
+test "a panel's corners stay as they are while the selection moves to and from the row at them" {
+    const Places = struct {
+        const panel: zui.Id = .of("panel");
+        widgets: zui_widgets.Widgets(NestingUi, zui_widgets.DesignSkin(NestingUi)),
+        place: usize = 0,
+
+        fn declare(places: *@This(), ui: *NestingUi) void {
+            ui.open(.{ .id = panel, .decoration = .{ .background = .black, .corner_radius = .all(3), .nested_corners = .{ .lead = .children } }, .layout = .{ .direction = .top_to_bottom, .padding = .all(4), .sizing = .{ .width = .fixed(200) } } });
+            _ = places.widgets.navigationList(ui, .of("places"), &.{ .{ .label = "Inbox" }, .{ .label = "Sent" }, .{ .label = "Drafts" } }, &places.place, .{ .label = "Places" });
+            ui.close();
+        }
+    };
+    var fixture: Fixture(NestingUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var resolved: zui.design.Tokens(NestingUi, void) = .{};
+    _ = zui_design.resolve(zui_design.default, .{}, &resolved);
+    var places: Places = .{ .widgets = .{ .skin = .{ .tokens = &resolved } } };
+    for (0..3) |place| {
+        places.place = place;
+        const frame = try fixture.driver.frame(&places, Places.declare, &.{});
+        try testing.expectEqual(zui.CornerRadius.all(3), frame.drawnCornerRadius(frame.lookup(Places.panel.hash).?));
+    }
 }
 
 const frosted: zui.design.Design = frosted: {

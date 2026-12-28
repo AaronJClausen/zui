@@ -964,7 +964,10 @@ pub fn Style(comptime Ui: type) type {
         corner_radius: zui.CornerRadius = .zero,
         corner_shape: zui.CornerShape = .round,
         /// Where the context nests corners, `.lead = .children` on a
-        /// container or a popup, whose corners then enclose its children.
+        /// container or a popup, whose corners then enclose its children,
+        /// and `.painted_at_rest = false` on a part painted only in some
+        /// state, which leads no corner. A widget passes it on to its
+        /// element's decoration.
         nested_corners: @FieldType(Ui.Decoration, "nested_corners") = (Ui.Decoration{}).nested_corners,
         shadow: ?Ui.Shadow = null,
         /// Always laid out on one line.
@@ -2116,6 +2119,15 @@ pub inline fn decorationOf(comptime Ui: type, look: Style(Ui), focused: bool) Ui
         .corner_shape = look.corner_shape,
         .nested_corners = look.nested_corners,
     };
+}
+
+/// `decorationOf` for a selected part whose fill comes with the selection:
+/// around it, corners stay as they are around `unselected`, the same part at
+/// rest.
+pub inline fn decorationOfSelected(comptime Ui: type, look: Style(Ui), unselected: Style(Ui), focused: bool) Ui.Decoration {
+    var decoration = decorationOf(Ui, look, focused);
+    decoration.nested_corners = unselected.nested_corners;
+    return decoration;
 }
 
 /// `off` at 0 and `on` at 1, and between them their fill, border, focus ring
@@ -5510,7 +5522,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .focusable = focusable_row == index,
                     .cursor = .pointer,
                     .semantics = .{ .role = .option, .label = item.label, .state = .{ .selected = is_selected } },
-                    .decoration = decorationOf(Ui, look, focusShown(ui, row_id)),
+                    .decoration = if (is_selected) decorationOfSelected(Ui, look, self.style(ui, .navigation_item, .idle), focusShown(ui, row_id)) else decorationOf(Ui, look, focusShown(ui, row_id)),
                     .layout = .{
                         .sizing = .{ .width = .grow, .height = .fixed(look.size[1]) },
                         .padding = look.padding,
@@ -7085,7 +7097,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .cursor = .pointer,
                 .semantics = .{ .role = .button, .label = content },
                 .hit_size = look.hit_size,
-                .decoration = .{ .border = if (focusShown(ui, action_id)) look.focus_ring else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape },
+                .decoration = .{ .border = if (focusShown(ui, action_id)) look.focus_ring else null, .corner_radius = look.corner_radius, .corner_shape = look.corner_shape, .nested_corners = look.nested_corners },
                 .layout = .{ .direction = .top_to_bottom, .sizing = .{ .height = .fitBetween(look.size[1], std.math.inf(f32)) }, .child_alignment = .{ .y = .center } },
             });
             ui.text(content, singleLine(look.text));
@@ -7193,6 +7205,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                     .border = if (focusShown(ui, close_id)) ringIn(close, ink) else null,
                     .corner_radius = close.corner_radius,
                     .corner_shape = close.corner_shape,
+                    .nested_corners = close.nested_corners,
                 },
                 .layout = .{ .sizing = .{ .width = .fixed(close.size[1]), .height = .fixed(close.size[1]) }, .child_alignment = .{ .x = .center, .y = .center } },
             });

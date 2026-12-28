@@ -62,7 +62,7 @@ their look, and no longer nest around items painted only in some state.
 
 - [x] a test in `core/src/tests/corners.zig` finds a parent's drawn
   radius equal with its corner child idle, hovered, pressed and focused
-- [ ] the same holds over the tour's screens, each corner child hovered
+- [x] the same holds over the tour's screens, each corner child hovered
 - [x] `counts` within 2% of the parent commit
 - [ ] the owner's look at menus, dropdown lists and cards
 
@@ -79,13 +79,10 @@ of the documents view. No core scenario nests corners, so that shows
 what a frame without them pays, nothing, and not what one with them
 does.
 
-What remains:
+`bannerClose`, `toastAction`, `paletteResult` and `colorPlane` pass
+their look's mark on. A selected navigation row, tree row, day, month,
+year or palette result has its unselected part's mark, so moving the
+selection moves no corner either. The tour's berth rows, account button
+and dues toggle declare it themselves.
 
-- `bannerClose`, `toastAction`, `paletteResult` and `colorPlane` pass
-  their look's `nested_corners` on. Until `bannerClose` does, the tour's
-  test, *no container's corners change while the child at one is
-  hovered, on any screen*, fails on the banner at the head of each
-  screen: its right corners go from 16 to 24.5.
-- Two tests in `core/zui_widgets/overlays_tests.zig` still expect a menu
-  to nest around its focused item, and an item to say nothing.
-- The owner's look at menus, dropdown lists and cards.
+What remains is the owner's look at menus, dropdown lists and cards.

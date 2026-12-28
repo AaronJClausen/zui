@@ -282,7 +282,7 @@ pub fn Using(comptime kit: type) type {
                     .cursor = .pointer,
                     .semantics = .{ .role = .toggle, .label = content, .state = .{ .checked = .of(on.*) } },
                     .layout = .{ .sizing = .{ .width = .grow, .height = .fitBetween(look.toggleRowHeight(), std.math.inf(f32)) }, .child_gap = look.gap, .child_alignment = .{ .y = .center } },
-                    .decoration = .{ .border = if (ui.focused(id)) .{ .color = colors.get(.focus), .widths = .all(1) } else null, .corner_radius = .all(4) },
+                    .decoration = .{ .border = if (ui.focused(id)) .{ .color = colors.get(.focus), .widths = .all(1) } else null, .corner_radius = .all(4), .nested_corners = .{ .lead = .itself, .painted_at_rest = false } },
                 });
                 defer ui.close();
                 look.label(ui, .caption, colors.get(.on_surface), content);

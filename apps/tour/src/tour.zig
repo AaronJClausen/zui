@@ -656,7 +656,7 @@ pub fn Tour(comptime kit: type) type {
                 .cursor = .pointer,
                 .semantics = .{ .role = .button, .label = frame_shell.message(.account_label, .{}), .state = .{ .expanded = .of(tour.account_menu_open) } },
                 .layout = .{ .padding = .all(2) },
-                .decoration = .{ .corner_radius = .all(title_bar_height / 2), .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(frame_shell.tokens.focus_ring_width) } else null },
+                .decoration = .{ .corner_radius = .all(title_bar_height / 2), .nested_corners = .{ .lead = .itself, .painted_at_rest = false }, .border = if (focus_shown) .{ .color = frame_shell.tokens.colors.get(.focused).get(.focus), .widths = .all(frame_shell.tokens.focus_ring_width) } else null },
             });
             const name = profile.name.slice();
             widgets.avatar(ui, ids.@"account.avatar", .{ .name = if (name.len == 0) "?" else name, .size = .small });

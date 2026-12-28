@@ -175,7 +175,7 @@ last package has landed.
 | `16-defects:116-ci-job-headroom` | `.github/workflows/`, `.github/actions/`, `core/build.zig` | | waiting on CI: a push and three full-matrix runs, each whole job under 480 s but for those "not acquired by Runner"; and in a second run, the Weston packages restored from the cache |
 | `16-defects:118-label-overflow` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/src/layout.zig` | `11-polish:112-padded-text` | |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
-| `16-defects:98-steady-corners` | `core/src/`, `core/zui_testing/`, `core/zui_design/` | | |
+| `16-defects:98-steady-corners` | `core/src/`, `core/zui_testing/`, `core/zui_design/` | | waiting on the owner: built; the look at menus, dropdown lists and cards as the pointer and the selection move |
 | `16-defects:99-first-frame-placement` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_appearance/` | | |
 | `16-defects:100-last-frame-sizes` | `core/zui_testing/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/zui_appearance/`, `apps/tour/` | `16-defects:99-first-frame-placement`, `11-polish:95-shared-column-track` | |
 | `16-defects:101-scrollbar-look` | `core/zui_widgets/` | | |
