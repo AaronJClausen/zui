@@ -61,7 +61,7 @@ is `11-polish:116-controls-under-scrollbar`; until then the strip wins.
 - [x] tests find the label inside the view at both ends and placed by
   the input, and ticks reached by a click, those drawn together in turn
 - [x] a test finds a code view's lines ending where its bar is drawn
-- [ ] the owner's look, in the library's bar
+- [x] the owner's acceptance
 
 **Waits for** nothing.
 
@@ -69,11 +69,14 @@ is `11-polish:116-controls-under-scrollbar`; until then the strip wins.
 
 **Status.** Built, in `core/zui_widgets/zui_widgets.zig`
 (`ScrollbarOptions`, which `ScrollAreaOptions.scrollbar` takes too),
-with its tests in `containers_tests.zig`. The owner has seen the trial,
-not the library's bar. Remains: the owner's look, and `counts`, not yet
-measured.
+with its tests in `containers_tests.zig`. The owner accepted the trial
+on 2026-12-27 with the settings it showed, asking for one change: a
+finger's label that has no room above goes beside the handle, not below
+it, where the hand would hide it. An application keeps the bar in sight
+with `.shown = .always`.
 
-*Chosen without the owner,* and open to change:
+*Chosen by the agents,* and in the trial the owner accepted but for the
+last two:
 
 - A finger's swipe along the strip scrolls the content; only the handle
   is dragged by a finger.

@@ -35,7 +35,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:113-compact-terminal-text` Body text takes one row in a terminal | waiting on the owner: built; the look at the tour's terminal dumps and the test card's terminal snapshots |
 | `11-polish:114-contrast-balance` Contrast that serves the user and frees the designer | not started; open decision 18, its research first |
 | `11-polish:115-user-settings-button` Every application gives its users the controls they need | not started; open decision 19, its research first |
-| `11-polish:116-controls-under-scrollbar` A control beneath a scrollbar can still be used | not started; open decision 20, its research first; waits on `16-defects:101-scrollbar-look` |
+| `11-polish:116-controls-under-scrollbar` A control beneath a scrollbar can still be used | not started; open decision 20, its research first |
 
 ### The design system
 

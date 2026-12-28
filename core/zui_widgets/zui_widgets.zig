@@ -5316,6 +5316,7 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             /// Such as "June 2026"; how far it is, in percent, when empty.
             text: []const u8 = "",
             /// `above` for a finger and `beside` for a mouse when null.
+            /// Where `above` has no room, at the start, the label is beside.
             place: ?ScrollLabelPlace = null,
         };
 
@@ -5776,14 +5777,18 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             const last_start = @max(view[if (vertical) 1 else 0] - length - scroll_label_margin, scroll_label_margin);
             const before = target.start - length - scroll_label_margin;
             const after = target.start + target.length + scroll_label_margin;
-            const start = switch (place) {
-                .beside => target.start + (target.length - length) / 2,
-                .above => if (before >= scroll_label_margin) before else after,
+            const beside_start = std.math.clamp(target.start + (target.length - length) / 2, scroll_label_margin, last_start);
+            const start = std.math.clamp(switch (place) {
+                .beside => beside_start,
+                .above => before,
                 .below => if (after <= last_start) after else before,
-            };
+            }, scroll_label_margin, last_start);
+            // Below a handle at the top, the hand that drags it would hide the label.
+            const lacks_room_above = place == .above and before < scroll_label_margin;
+            const beside: f32 = if (place == .beside) 1 else animate(ui, id.child("beside"), f32, if (lacks_room_above) 1 else 0, self.style(ui, .scroll_thumb, .idle).motion);
             ui.open(.{
                 .id = id,
-                .floating = onScrollEdge(vertical, std.math.clamp(start, scroll_label_margin, last_start), if (place == .beside) target.from_edge else scroll_label_margin, layer +| 1, false),
+                .floating = onScrollEdge(vertical, between(start, beside_start, beside), between(scroll_label_margin, target.from_edge, beside), layer +| 1, false),
                 .decoration = .{
                     .background = if (look.background) |color| faded(color, opacity) else null,
                     .corner_radius = look.corner_radius,

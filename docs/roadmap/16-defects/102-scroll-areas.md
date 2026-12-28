@@ -24,19 +24,22 @@ call sites.
 - The Inspections grid draws a track of its own
   (`apps/tour/src/screens/inspections.zig:867`).
 
-**Plan.** The rule, which goes in the widgets' guide too: content that
-is read or worked in at length has a gutter, so nothing covers it; a
-side pane, a list in a card or a popover has the narrow look.
+**Plan.** Every area has the one bar of `16-defects:101-scrollbar-look`,
+which lies over the content's edge, takes no space and takes the pointer
+across 24 units there, so there is no gutter and no narrow look to
+choose between. The rule, which goes in the widgets' guide too: text
+read or worked in at length, and a small control at a row's end, keep
+clear of the bar, by `scrollbarRoom` and by the strip's 24; a row that
+is a control across its whole width runs beneath it.
 
-| Place | Look |
+| Place | What it gets |
 |---|---|
-| the stage | gutter, sideways |
-| Dashboard's, Settings' and the captain's form's pages; the Handbook's guides and settings | gutter |
-| Manifests' and Vessels' tables; the engine log; the telemetry log | gutter, both axes |
-| the Inspections grid; the Schedule's timeline | gutter, the grid's own track deleted |
-| the rail; the performance panel; the harbour panel; the captain's requests, route, progress and side | narrow |
-| Dashboard's activity; the vessel's history; every `openScrollingCard`; Telemetry's, Inspections' and Cargo's sides; the Schedule's lists; the dues panels | narrow, where today there is none |
-| Manifests' tree and properties; the time picker's list; the inspector | narrow |
+| the stage | a bar sideways |
+| Dashboard's, Settings' and the captain's form's pages; the Handbook's guides and settings | their controls at the right edge clear of the strip |
+| Manifests' and Vessels' tables; the engine log; the telemetry log | a bar on both axes, and the last row able to scroll clear of the sideways one |
+| the Inspections grid; the Schedule's timeline | the widget's bar, the grid's own track deleted |
+| Dashboard's activity; the vessel's history; every `openScrollingCard`; Telemetry's, Inspections' and Cargo's sides; the Schedule's lists; the dues panels | a bar, where today there is none |
+| the rail; the performance panel; the harbour panel; the captain's requests, route, progress and side; Manifests' tree and properties; the time picker's list; the inspector | checked, and changed only where the bar covers a small control or text |
 
 - `codeView` gains the sideways bar.
 - `33-adaptive` later rearranges these screens for narrow windows. This

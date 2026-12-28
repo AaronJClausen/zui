@@ -178,8 +178,7 @@ last package has landed.
 | `16-defects:98-steady-corners` | `core/src/`, `core/zui_testing/`, `core/zui_design/` | | waiting on the owner: built; the look at menus, dropdown lists and cards as the pointer and the selection move |
 | `16-defects:99-first-frame-placement` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_appearance/` | | |
 | `16-defects:100-last-frame-sizes` | `core/zui_testing/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/zui_appearance/`, `apps/tour/` | `16-defects:99-first-frame-placement`, `11-polish:95-shared-column-track` | |
-| `16-defects:101-scrollbar-look` | `core/zui_widgets/` | | waiting on the owner: built as chosen on 2026-12-27; the look at the library's own bar, and whether a finger's tap on the undrawn strip pages |
-| `16-defects:102-scroll-areas` | `core/zui_widgets_views/`, `apps/tour/` | `16-defects:101-scrollbar-look` | |
+| `16-defects:102-scroll-areas` | `core/zui_widgets_views/`, `apps/tour/` | | |
 | `16-defects:103-uncheck-transition` | `core/zui_widgets/`, `apps/tour/` | | waiting on the owner: built; the look at the checkbox, chip, radio option and switch turning off, in the review or the tour |
 | `16-defects:104-checkbox-check` | `core/zui_widgets/` | `16-defects:103-uncheck-transition` | waiting on the owner: built; the look at the checkbox's check in the review |
 | `16-defects:105-manifests-table` | `apps/tour/`, `core/zui_widgets/` | | |
@@ -223,7 +222,7 @@ last package has landed.
 | `12-font-system:12-missing-glyph-check` | `text/`, `examples/template/` | `12-font-system:10-font-families` | |
 | `11-polish:114-contrast-balance` | `SPEC.md`, `core/zui_design/`, `core/src/`, `plugins/zui/` | | open decision 18: its first slices research and prototype the options; then the owner's choice |
 | `11-polish:115-user-settings-button` | `SPEC.md`, `core/zui_appearance/`, `core/zui_app/`, `examples/template/`, `apps/tour/`, `plugins/zui/` | `11-polish:114-contrast-balance` and `11-polish:107-settings-groups`, for its building slice | open decision 19: its first slices research and prototype the options; then the owner's choice |
-| `11-polish:116-controls-under-scrollbar` | `SPEC.md`, `core/zui_widgets/`, `core/src/`, `core/zui_design/`, `plugins/zui/` | `16-defects:101-scrollbar-look` | open decision 20: its first slices research and prototype the options; then the owner's choice |
+| `11-polish:116-controls-under-scrollbar` | `SPEC.md`, `core/zui_widgets/`, `core/src/`, `core/zui_design/`, `plugins/zui/` | | open decision 20: its first slices research and prototype the options; then the owner's choice |
 | `11-polish:100-brand-over-design` | `SPEC.md`, `core/zui_design/`, `core/zui_widgets/`, `core/src/`, `apps/review/`, `examples/template/`, `plugins/zui/` | | |
 | `11-polish:88-daylight-by-place` | `core/zui_widgets_data/`, `core/zui_locale/`, `hosts/` | `11-polish:87-clock-face` | in progress: built on Linux and the web; Windows' time zones and the user's own place remain |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | |

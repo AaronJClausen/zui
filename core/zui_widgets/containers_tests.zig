@@ -606,7 +606,7 @@ test "a finger's tap on the strip pages, and the handle follows its rule" {
     }
 }
 
-test "a scrollbar's label shows only while dragged, beside a mouse's thumb and above a finger's handle unless placed, inside the view at both ends" {
+test "a scrollbar's label shows only while dragged, beside a mouse's thumb and above a finger's handle unless placed, beside either where above has no room, and inside the view at both ends" {
     const Case = struct { by_finger: bool, place: ?Widgets.ScrollLabelPlace, expected: Widgets.ScrollLabelPlace };
     for ([_]Case{
         .{ .by_finger = false, .place = null, .expected = .beside },
@@ -633,9 +633,10 @@ test "a scrollbar's label shows only while dragged, beside a mouse's thumb and a
             frame = try waitSeconds(&fixture, &app, 0.3);
             const label = frame.rectOf(Inbox.label).?;
             try testing.expect(label.x >= 0 and label.y >= 0 and label.x + label.width <= 300 and label.y + label.height <= 200);
+            const thumb = try thumbRectangle(frame, Inbox.area);
+            if (along < 100 and case.expected == .above) try testing.expect(label.x + label.width < thumb.x);
             if (along != 100) continue;
             try testing.expect(textBounds(frame, "50%") != null);
-            const thumb = try thumbRectangle(frame, Inbox.area);
             switch (case.expected) {
                 .beside => try testing.expect(label.x + label.width < thumb.x),
                 .above => try testing.expect(label.y + label.height < thumb.y),

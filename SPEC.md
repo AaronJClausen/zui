@@ -8711,15 +8711,16 @@ environment's `pointing`.
 
 `position_label` says the place while the thumb is dragged, in the
 application's words or in percent, beside a mouse's thumb and above a
-finger's handle unless it names a `place`. `ticks` marks places in the
-content and fades with the bar; with `ticks_clickable` a click goes to
-one, and those too close to hit apart are drawn as one, whose clicks go
-to each in turn. All are off by default. A scroll area takes these in
-`.scrollbar`; the bar is a function of its own, `scrollbar`, for any
-scroll container that holds its content in one child, which may keep it
-shown whatever the setting (`.shown = .always`). `scrollbarRoom` is how
-wide it draws, for content that must not lie beneath it, as a code
-view's lines must not.
+finger's handle unless it names a `place`; a label that has no room
+above, at the start, moves beside the thumb, since below it a hand would
+hide it. `ticks` marks places in the content and fades with the bar;
+with `ticks_clickable` a click goes to one, and those too close to hit
+apart are drawn as one, whose clicks go to each in turn. All are off by
+default. A scroll area takes these in `.scrollbar`; the bar is a
+function of its own, `scrollbar`, for any scroll container that holds
+its content in one child, which may keep it shown whatever the setting
+(`.shown = .always`). `scrollbarRoom` is how wide it draws, for content
+that must not lie beneath it, as a code view's lines must not.
 
 Tabs and the navigation list keep only the selected tab or row in the
 Tab order, and the arrow keys move the selection and the focus with it.
