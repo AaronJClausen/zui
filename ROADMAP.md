@@ -171,7 +171,6 @@ last package has landed.
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
 | `16-defects:116-ci-job-headroom` | `.github/workflows/`, `.github/actions/`, `core/build.zig` | | waiting on CI: three full-matrix runs and the push's own, each whole job under 480 s but for those "not acquired by Runner"; and in a second run, the Weston packages restored from the cache |
 | `16-defects:118-label-overflow` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/src/layout.zig` | `11-polish:112-padded-text` | waiting on the owner: built; the owner's look at labels at larger text, and at a code view's level tags |
-| `16-defects:119-table-columns-line-up` | `core/zui_widgets_data/`, `core/zui_testing/` | | |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
 | `16-defects:105-manifests-table` | `apps/tour/`, `core/zui_widgets/` | | |
 | `16-defects:106-photo-tile-corners` | `apps/tour/` | | waiting on the owner: built; the owner's look at the tour's Inspections |

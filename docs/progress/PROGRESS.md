@@ -395,6 +395,7 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:103-uncheck-transition`](16-defects/103-uncheck-transition.md) A toggle turns off as smoothly as it turns on | done: the checkbox, chip, radio option and switch animate one value both ways; accepted by the owner |
 | [`16-defects:104-checkbox-check`](16-defects/104-checkbox-check.md) A checked box shows a check | done: the design's icon, a drawn path without the icon font, and "✓" where paths are not drawn; accepted by the owner |
 | [`16-defects:115-today-number-centering`](16-defects/115-today-number-centering.md) Today's number is in the middle of its day | done: today's number is centered in the whole day, and the audit finds a label larger than the box that centers it; accepted by the owner |
+| [`16-defects:119-table-columns-line-up`](16-defects/119-table-columns-line-up.md) A table's columns line up with its header | done: a cell or title too long for its column ends in an ellipsis, so a column's width never comes from its text; 0.80% more instructions for a table with no text cut, 11.4% where many cells are cut |
 
 ## 17-draw: Drawing
 

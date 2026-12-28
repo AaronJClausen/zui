@@ -31,7 +31,7 @@ within its `counts`.
 
 **Spec.** §8.1, §19.2.1.
 
-**Status.** Built.
+**Status.** Done.
 
 - **What was built.** A table's cells and titles are `.ellipsis` texts,
   whose least width is the ellipsis's, so a long word no longer widens

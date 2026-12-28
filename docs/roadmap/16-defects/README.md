@@ -96,4 +96,3 @@ slices it then.
 | `16-defects:113-blank-window-at-launch` An application's window opens with its content | not started; open decision 14, its first slice finds the cause and measures |
 | `16-defects:116-ci-job-headroom` CI's jobs fit their ten minutes with room to spare | waiting on CI: three full-matrix runs and the push's own, each whole job under 480 s but for those "not acquired by Runner"; and in a second run, the Weston packages restored from the cache |
 | `16-defects:118-label-overflow` A label fits the box that centers it | waiting on the owner's look |
-| `16-defects:119-table-columns-line-up` A table's columns line up with its header | not started |
