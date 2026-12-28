@@ -424,7 +424,8 @@ pub fn Using(comptime kit: type) type {
                 for (1..segments + 1) |segment| {
                     const next = cubic(points, @as(f32, @floatFromInt(segment)) / @as(f32, @floatFromInt(segments)));
                     defer previous = next;
-                    const shown = withinCanvas(view.canvas_size, .{ @min(previous[0], next[0]) - thickness / 2, @min(previous[1], next[1]) - thickness / 2 }, .{ @abs(next[0] - previous[0]) + thickness, @abs(next[1] - previous[1]) + thickness }) orelse continue;
+                    const size = segmentSize(points, @min(segment, segments + 1 - segment), segments, thickness);
+                    const shown = withinCanvas(view.canvas_size, .{ @min(previous[0], next[0]) - thickness / 2, @min(previous[1], next[1]) - thickness / 2 }, size) orelse continue;
                     ui.box(.{
                         .floating = .{ .attach_to = .parent, .offset = shown.offset, .z = 0, .capture = false },
                         .layout = .{ .sizing = .{ .width = .fixed(zui_widgets.wholeSteps(ui, shown.size[0], .x)), .height = .fixed(zui_widgets.wholeSteps(ui, shown.size[1], .y)) } },
@@ -543,7 +544,8 @@ fn withinCanvas(canvas: [2]f32, offset: [2]f32, size: [2]f32) ?CanvasBox {
     const right = @min(canvas[0], offset[0] + size[0]);
     const bottom = @min(canvas[1], offset[1] + size[1]);
     if (right <= left or bottom <= top) return null;
-    return .{ .offset = .{ left, top }, .size = .{ right - left, bottom - top } };
+    const is_cut: [2]bool = .{ left != offset[0] or right != offset[0] + size[0], top != offset[1] or bottom != offset[1] + size[1] };
+    return .{ .offset = .{ left, top }, .size = .{ if (is_cut[0]) right - left else size[0], if (is_cut[1]) bottom - top else size[1] } };
 }
 
 fn onCanvas(view: *const zui_widgets_views.GraphView, point: [2]f32) [2]f32 {
@@ -561,6 +563,14 @@ fn cubic(points: [4][2]f32, t: f32) [2]f32 {
     const c = 3 * u * t * t;
     const d = t * t * t;
     return .{ a * points[0][0] + b * points[1][0] + c * points[2][0] + d * points[3][0], a * points[0][1] + b * points[1][1] + c * points[2][1] + d * points[3][1] };
+}
+
+/// The curve is point-symmetric, so its segments come in pairs of one size;
+/// both are given the first's, which rounding errors would tell apart.
+fn segmentSize(points: [4][2]f32, segment: usize, segments: usize, thickness: f32) [2]f32 {
+    const from = cubic(points, @as(f32, @floatFromInt(segment - 1)) / @as(f32, @floatFromInt(segments)));
+    const to = cubic(points, @as(f32, @floatFromInt(segment)) / @as(f32, @floatFromInt(segments)));
+    return .{ @abs(to[0] - from[0]) + thickness, @abs(to[1] - from[1]) + thickness };
 }
 
 fn edgesOf(snapshot: *const port_feed.Snapshot, flows: *const Flows, edges: *[most_edges]Edge) usize {
