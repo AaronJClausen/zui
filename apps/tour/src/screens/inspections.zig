@@ -3,6 +3,7 @@ const zui = @import("zui");
 const zui_async = @import("zui_async");
 const zui_widgets = @import("zui_widgets");
 const hueColor = @import("../shared.zig").hueColor;
+pub const tile_grid = @import("../tile_grid.zig");
 const screenWidth = @import("../tour.zig").screenWidth;
 const port_feed = @import("../port_feed.zig");
 const port = port_feed.port;
@@ -284,9 +285,9 @@ pub fn captureId(position: u32) zui.Id {
     return .indexed("inspections.capture", position);
 }
 
-const thumbnail_width = 128;
-const thumbnail_height = 96;
-const caption_height = 22;
+const least_tile_width = 128;
+const tile_aspect: f32 = 4.0 / 3.0;
+const least_caption_height = 22;
 const caption_padding = 2;
 const caption_text_gap = 4;
 const tile_caption_gap = 2;
@@ -323,17 +324,20 @@ const PhotoCorners = struct {
     }
 };
 
+/// How tall a tile's caption is and whether it sets the name above the marks.
+const CaptionSize = struct {
+    height: f32,
+    stacked: bool,
+};
+
 const TileSize = struct {
     picture: [2]f32,
+    caption_gap: f32,
     caption_height: f32,
     stacked_caption: bool,
 
     fn height(size: TileSize) f32 {
-        return size.picture[1] + tile_caption_gap + size.caption_height;
-    }
-
-    fn pitch(size: TileSize) f32 {
-        return size.height() + tile_gap;
+        return size.picture[1] + size.caption_gap + size.caption_height;
     }
 };
 
@@ -362,7 +366,7 @@ pub fn Using(comptime kit: type) type {
             undo: UndoRing = .{},
             filter: Filter = .all,
             selected: u32 = 0,
-            columns: u32 = 1,
+            shown_grid: ?tile_grid.Grid = null,
             reveal_selected: bool = false,
             loupe_open: bool = false,
             claims: [claim_capacity]Claim = undefined,
@@ -477,6 +481,7 @@ pub fn Using(comptime kit: type) type {
             fn handleKeys(page: *Inspections, ui: *Ui, shell: *const Shell) void {
                 const list = page.captures();
                 const last = list.count() -| 1;
+                const columns = if (page.shown_grid) |shown| shown.columns.count else 1;
                 for (ui.keyEvents()) |key_event| {
                     if (key_event.modifiers.control) {
                         if (key_event.key == .z and !key_event.modifiers.shift and !key_event.modifiers.alt) page.undoLast(shell);
@@ -487,8 +492,8 @@ pub fn Using(comptime kit: type) type {
                     switch (key_event.key) {
                         .left => page.selected -|= 1,
                         .right => page.selected = @min(last, page.selected + 1),
-                        .up => page.selected -|= page.columns,
-                        .down => page.selected = @min(last, page.selected + page.columns),
+                        .up => page.selected -|= columns,
+                        .down => page.selected = @min(last, page.selected + columns),
                         .home => page.selected = 0,
                         .end => page.selected = last,
                         .c => page.judgeSelected(shell, .clear),
@@ -588,24 +593,37 @@ pub fn Using(comptime kit: type) type {
             fn grid(page: *Inspections, ui: *Ui, shell: *const Shell, photos: anytype, on_screen: anytype, dragged: *?Capture) void {
                 const colors = shell.colors;
                 const list = page.captures();
-                const size = tileSizeOf(ui, shell, page.ledger.count != 0);
-                const tile_pitch = size.pitch();
                 const viewport = ui.rectOf(grid_id) orelse zui.Rect{ .width = screenWidth(ui) - side_width - pane_gap - grid_panel_padding, .height = 600 };
-                const tiles_width = viewport.width - tile_gap - shell.scrollStripRoom(ui);
-                page.columns = @max(1, @as(u32, @intFromFloat(@max(0, tiles_width) / (size.picture[0] + tile_gap))));
-                const columns = page.columns;
-                const total_rows = (list.count() + columns - 1) / columns;
-                const content_height = @as(f32, @floatFromInt(total_rows)) * tile_pitch + tile_gap;
+                const room = viewport.width - 2 * tile_gap - shell.scrollStripRoom(ui);
+                const columns = tile_grid.columnsOf(room, least_tile_width, tile_gap, ui.pixelsPerUnit()[0]);
+                const caption_size = captionSizeOf(ui, shell, page.ledger.count != 0, columns.narrowest());
+                const rows = tile_grid.gridOf(columns, .{
+                    .aspect = tile_aspect,
+                    .caption_gap = tile_caption_gap,
+                    .caption_height = caption_size.height,
+                    .gap = tile_gap,
+                    .tile_count = list.count(),
+                });
+                const tile_pitch = rows.pitch;
+                const total_rows = rows.row_count;
+
+                if (page.shown_grid) |shown| {
+                    if (shown.columns.count != columns.count or shown.pitch != rows.pitch) {
+                        const leading = shown.leadAt(ui.scrollOffset(grid_id)[1]);
+                        ui.setScrollOffset(grid_id, .{ ui.scrollOffset(grid_id)[0], rows.offsetKeeping(leading, viewport.height) });
+                    }
+                }
+                page.shown_grid = rows;
 
                 if (page.reveal_selected) {
                     page.reveal_selected = false;
-                    const row_top = @as(f32, @floatFromInt(page.selected / columns)) * tile_pitch;
+                    const row_top = rows.rowTop(rows.rowOf(page.selected));
                     var offset = ui.scrollOffset(grid_id);
                     if (row_top < offset[1]) offset[1] = row_top;
                     if (row_top + tile_pitch + tile_gap > offset[1] + viewport.height) offset[1] = row_top + tile_pitch + tile_gap - viewport.height;
                     ui.setScrollOffset(grid_id, offset);
                 }
-                const offset = std.math.clamp(ui.scrollOffset(grid_id)[1], 0, @max(0, content_height - viewport.height));
+                const offset = std.math.clamp(ui.scrollOffset(grid_id)[1], 0, rows.maxOffset(viewport.height));
                 const first_row: u32 = @min(total_rows, @as(u32, @intFromFloat(@max(0, @floor(offset / tile_pitch) - 1))));
                 const last_row: u32 = @min(total_rows, @as(u32, @intFromFloat(@max(0, @ceil((offset + viewport.height) / tile_pitch)))) + 1);
 
@@ -627,11 +645,17 @@ pub fn Using(comptime kit: type) type {
                     }
                     ui.box(.{ .layout = .{ .sizing = .{ .height = .fixed(@as(f32, @floatFromInt(first_row)) * tile_pitch) } } });
                     for (first_row..last_row) |row| {
-                        ui.open(.{ .layout = .{ .sizing = .{ .height = .fixed(tile_pitch) }, .child_gap = tile_gap } });
+                        ui.open(.{ .layout = .{ .sizing = .{ .height = .fixed(tile_pitch) }, .child_gap = columns.gap() } });
                         defer ui.close();
-                        const first_position = row * columns;
-                        for (first_position..@min(first_position + columns, list.count())) |position_usize| {
+                        const first_position = rows.firstPositionIn(@intCast(row));
+                        for (first_position..@min(first_position + columns.count, list.count())) |position_usize| {
                             const position: u32 = @intCast(position_usize);
+                            const size: TileSize = .{
+                                .picture = .{ columns.width(position - first_position), rows.picture_height },
+                                .caption_gap = rows.caption_gap,
+                                .caption_height = rows.caption_height,
+                                .stacked_caption = caption_size.stacked,
+                            };
                             const capture = list.at(position);
                             const status = photos.get(capture.key());
                             on_screen.getPtr(std.meta.activeTag(status)).* += 1;
@@ -659,7 +683,7 @@ pub fn Using(comptime kit: type) type {
                     .cursor = if (is_dragged) .grabbing else .pointer,
                     .gestures = .{ .drag = true },
                     .semantics = .{ .role = .option, .label = name, .value = .{ .text = verdictWord(shell, verdict) }, .state = .{ .selected = is_selected } },
-                    .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(size.picture[0]), .height = .fixed(size.height()) }, .child_gap = tile_caption_gap },
+                    .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(size.picture[0]), .height = .fixed(size.height()) }, .child_gap = size.caption_gap },
                 });
                 defer ui.close();
                 {
@@ -841,21 +865,17 @@ pub fn Using(comptime kit: type) type {
             return messages_module.plainText(shell.messages, verdictKey(verdict));
         }
 
-        /// Sized for the widest container name beside the widest verdict at the text scale, and for a held mark when a customs hold is listed.
-        fn tileSizeOf(ui: *Ui, shell: *const Shell, has_held_captures: bool) TileSize {
+        /// Sized for the widest container name beside the widest verdict at the text scale, and for a held mark when a customs hold is listed, within the narrowest picture.
+        fn captionSizeOf(ui: *Ui, shell: *const Shell, has_held_captures: bool, narrowest_picture: f32) CaptionSize {
             const text = shell.style(.tiny, shell.colors.get(.on_surface));
             const line = @ceil(ui.measureText("Ag", text)[1]);
             var widest_marks: f32 = 0;
             for ([_]Verdict{ .clear, .damage, .hold }) |verdict| widest_marks = @max(widest_marks, marksWidth(ui, shell, verdict, has_held_captures));
             const name_width = ui.measureText(widest_container_name, text)[0];
-            const room = thumbnail_width - 2 * caption_padding;
+            const room = narrowest_picture - 2 * caption_padding;
             const stacked = name_width + caption_text_gap + widest_marks > room;
             const lines: f32 = if (stacked) 2 else 1;
-            return .{
-                .picture = .{ thumbnail_width, thumbnail_height },
-                .caption_height = @max(caption_height, lines * line + 2 * caption_padding),
-                .stacked_caption = stacked,
-            };
+            return .{ .height = @max(least_caption_height, lines * line + 2 * caption_padding), .stacked = stacked };
         }
 
         fn marksWidth(ui: *Ui, shell: *const Shell, verdict: Verdict, held: bool) f32 {

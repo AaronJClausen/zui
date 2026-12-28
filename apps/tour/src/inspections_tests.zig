@@ -664,3 +664,253 @@ test "the photo that follows the pointer in a drag keeps its four corners, ready
     try sweepGhostCorners(kit, &fixture, &counts);
     try testing.expect(counts.ready_tiles > 0);
 }
+
+const grid_scales = [_]f32{ 1, 1.25, 1.5, 2 };
+const least_photo_width = 128;
+const photo_gap = 8;
+const pixel_tolerance = 1e-3;
+
+fn expectWholePixels(pixels: f32) !void {
+    try testing.expectApproxEqAbs(@round(pixels), pixels, pixel_tolerance);
+}
+
+fn columnsFit(count: u32, room: f32) bool {
+    const columns: f32 = @floatFromInt(count);
+    return columns * least_photo_width + (columns - 1) * photo_gap <= room + pixel_tolerance;
+}
+
+test "the last column ends at the room's pixel_tolerance to a pixel, no column is under the least width where one fits, and a column is added only where it fits" {
+    for (grid_scales) |scale| {
+        var room: f32 = 0;
+        var previous: u32 = 1;
+        while (room < 3000) : (room += 0.25) {
+            const columns = tile_grid.columnsOf(room, least_photo_width, photo_gap, scale);
+            const last = columns.count - 1;
+            const edge_of_room = columns.start(last) + columns.width(last);
+            try testing.expect(edge_of_room <= room + pixel_tolerance);
+            try testing.expect(edge_of_room > room - 1 / scale - pixel_tolerance);
+            const whole_room = room >= least_photo_width;
+            for (0..columns.count) |column| {
+                const index: u32 = @intCast(column);
+                if (whole_room) try testing.expect(columns.width(index) >= least_photo_width - pixel_tolerance);
+                try testing.expect(columns.width(index) <= @max(room, 0) + pixel_tolerance);
+                try testing.expect(columns.width(index) - columns.narrowest() <= 1 / scale + pixel_tolerance);
+                try testing.expect(columns.width(index) >= columns.narrowest() - pixel_tolerance);
+                try expectWholePixels(columns.start(index) * scale);
+                try expectWholePixels(columns.width(index) * scale);
+                if (index > 0) try testing.expectApproxEqAbs(columns.start(index - 1) + columns.width(index - 1) + columns.gap(), columns.start(index), pixel_tolerance);
+            }
+            try testing.expect(columns.count == 1 or columnsFit(columns.count, room));
+            try testing.expect(!columnsFit(columns.count + 1, room - 1 / scale));
+            try testing.expect(columns.count >= previous);
+            try testing.expect(columns.count - previous <= 1);
+            previous = columns.count;
+        }
+    }
+}
+
+test "one column in a room narrower than the least width is as wide as the room" {
+    for (grid_scales) |scale| {
+        for ([_]f32{ 0, 1, 40, 100.5, 127 }) |room| {
+            const columns = tile_grid.columnsOf(room, least_photo_width, photo_gap, scale);
+            try testing.expectEqual(@as(u32, 1), columns.count);
+            try testing.expect(columns.width(0) <= room + pixel_tolerance);
+            try testing.expect(columns.width(0) >= room - 1 / scale - pixel_tolerance);
+        }
+    }
+}
+
+test "pictures are 4:3 on the columns' mean width and a row's pitch adds up, at every scale and room" {
+    for (grid_scales) |scale| {
+        var room: f32 = 130;
+        while (room < 2000) : (room += 7) {
+            const columns = tile_grid.columnsOf(room, least_photo_width, photo_gap, scale);
+            const grid = tile_grid.gridOf(columns, .{ .aspect = 4.0 / 3.0, .caption_gap = 2, .caption_height = 22.4, .gap = photo_gap, .tile_count = 50 });
+            try testing.expectApproxEqAbs(@as(f32, 22.4), grid.caption_height, pixel_tolerance);
+            try testing.expectApproxEqAbs(grid.picture_height + grid.caption_gap + grid.caption_height, grid.tile_height, pixel_tolerance);
+            try testing.expectApproxEqAbs(grid.tile_height + photo_gap, grid.pitch, pixel_tolerance);
+            try testing.expectApproxEqAbs(columns.meanWidth() * 3 / 4, grid.picture_height, pixel_tolerance);
+            try testing.expect(columns.narrowest() * 3 / 4 <= grid.picture_height + pixel_tolerance);
+            try testing.expect(columns.narrowest() * 3 / 4 >= grid.picture_height - 1 / scale);
+            try testing.expectEqual((50 + columns.count - 1) / columns.count, grid.row_count);
+        }
+    }
+}
+
+test "a photo that leads the view is still in view after the columns or the pitch change" {
+    const spec: tile_grid.RowSpec = .{ .aspect = 4.0 / 3.0, .caption_gap = 2, .caption_height = 22, .gap = photo_gap, .tile_count = 400 };
+    const view_height = 600;
+    var narrow_room: f32 = 300;
+    while (narrow_room < 1500) : (narrow_room += 37) {
+        var wide_room = narrow_room + 11;
+        while (wide_room < 1800) : (wide_room += 53) {
+            for ([_]f32{ 22, 40 }) |caption_height| {
+                var after_spec = spec;
+                after_spec.caption_height = caption_height;
+                const before = tile_grid.gridOf(tile_grid.columnsOf(narrow_room, least_photo_width, photo_gap, 1), spec);
+                const after = tile_grid.gridOf(tile_grid.columnsOf(wide_room, least_photo_width, photo_gap, 1), after_spec);
+                var offset: f32 = 0;
+                while (offset <= before.maxOffset(view_height)) : (offset += 13) {
+                    const lead = before.leadAt(offset);
+                    try testing.expect(before.rowTop(before.rowOf(lead)) + before.tile_height + photo_gap > offset);
+                    const kept = after.offsetKeeping(lead, view_height);
+                    const row = after.rowOf(lead);
+                    try testing.expect(after.rowTop(row) + photo_gap + after.tile_height > kept);
+                    try testing.expect(after.rowTop(row) + photo_gap < kept + view_height);
+                    try testing.expect(kept <= after.maxOffset(view_height));
+                }
+            }
+        }
+    }
+}
+
+const tile_grid = Fixture(tests.KitFor(tests.renderers[0])).parts.tile_grid;
+
+const grid_windows = [_]f32{ 900, 1011, 1123, 1240, 1337, 1440, 1555, 1672, 1790, 1900 };
+
+fn tileRects(frame: anytype, positions: []const u32, out: []zui.Rect, captureId: anytype) !void {
+    for (positions, out) |position, *rect| rect.* = frame.rectOf(captureId(position)) orelse return error.NotPlaced;
+}
+
+const most_settling_frames = 240;
+const resizing_frames = 90;
+
+fn settleIn(comptime kit: type, harness: *tests.Harness(kit), viewport: [2]f32) *const kit.Ui.Frame {
+    var previous = harness.frame(viewport);
+    for (0..most_settling_frames) |_| {
+        const grid_before = previous.rectOf(Fixture(kit).parts.grid_id);
+        harness.ui.release(previous);
+        previous = harness.frame(viewport);
+        const grid_now = previous.rectOf(Fixture(kit).parts.grid_id);
+        if (grid_before != null and grid_now != null and std.meta.eql(grid_before.?, grid_now.?)) break;
+    }
+    return previous;
+}
+
+test "photos share the grid's width, the last column ending at the same distance from its edge, at every window width, scale and direction" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    const parts = Fixture(kit).parts;
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const harness = fixture.harness();
+    for (grid_scales) |scale| for (std.enums.values(zui.ReadingDirection)) |direction| {
+        harness.scale = scale;
+        harness.tour.settings.layout_direction = direction;
+        var widest_margin: f32 = 0;
+        var narrowest_margin: f32 = std.math.floatMax(f32);
+        var columns_before: u32 = 0;
+        for (grid_windows) |width| {
+            const frame = settleIn(kit, harness, .{ width, 900 });
+            defer harness.ui.release(frame);
+            const shown = fixture.page().shown_grid.?;
+            const grid_rect = frame.rectOf(parts.grid_id).?;
+            var first_row: [32]zui.Rect = undefined;
+            const count = shown.columns.count;
+            try testing.expect(count <= first_row.len);
+            for (first_row[0..count], 0..) |*rect, column| rect.* = frame.rectOf(parts.captureId(@intCast(column))) orelse return error.NotPlaced;
+            var left = std.math.floatMax(f32);
+            var right: f32 = 0;
+            for (first_row[0..count], 0..) |rect, column| {
+                try testing.expectApproxEqAbs(shown.columns.width(@intCast(column)), rect.width, 0.01);
+                try testing.expectApproxEqAbs(first_row[0].y, rect.y, 0.01);
+                try testing.expect(rect.width >= least_photo_width - 0.01);
+                left = @min(left, rect.x);
+                right = @max(right, rect.x + rect.width);
+            }
+            try testing.expect(frame.rectOf(parts.captureId(count)).?.y > first_row[0].y);
+            try testing.expectApproxEqAbs(shown.pitch, frame.rectOf(parts.captureId(count)).?.y - first_row[0].y, 1 / scale + 0.01);
+            const margins = [2]f32{ left - grid_rect.x, grid_rect.x + grid_rect.width - right };
+            try testing.expectApproxEqAbs(@as(f32, parts.tile_gap), @min(margins[0], margins[1]), 0.01);
+            widest_margin = @max(widest_margin, @max(margins[0], margins[1]));
+            narrowest_margin = @min(narrowest_margin, @max(margins[0], margins[1]));
+            try testing.expect(count >= columns_before and count - columns_before <= 1 or columns_before == 0);
+            columns_before = count;
+        }
+        try testing.expect(widest_margin - narrowest_margin <= 1 / scale + 0.01);
+    };
+}
+
+fn pressWithin(comptime kit: type, harness: *tests.Harness(kit), key: zui.Key, viewport: [2]f32) void {
+    const at: zui.Instant = .fromNanoseconds(harness.frame_number * std.time.ns_per_s / 60);
+    harness.ui.release(harness.frameWith(viewport, &.{ .{ .key_down = .{ .key = key, .at = at } }, .{ .key_up = .{ .key = key, .at = at } } }));
+    harness.ui.release(harness.frame(viewport));
+    harness.ui.release(harness.frame(viewport));
+}
+
+/// A row showing less than this is not the first in view: its edge moves by a pixel with the rounding.
+const sliver = 2;
+
+fn firstPhotoInView(frame: anytype, parts: anytype, count: u32) ?u32 {
+    const grid_rect = frame.rectOf(parts.grid_id) orelse return null;
+    for (0..count) |position| {
+        const rect = frame.rectOf(parts.captureId(@intCast(position))) orelse continue;
+        if (rect.y + rect.height > grid_rect.y + sliver) return @intCast(position);
+    }
+    return null;
+}
+
+fn expectInView(frame: anytype, parts: anytype, position: u32) !void {
+    const grid_rect = frame.rectOf(parts.grid_id).?;
+    const rect = frame.rectOf(parts.captureId(position)) orelse return error.NotPlaced;
+    try testing.expect(rect.y + rect.height > grid_rect.y and rect.y < grid_rect.y + grid_rect.height);
+}
+
+fn expectWithinGrid(frame: anytype, parts: anytype, position: u32) !void {
+    const grid_rect = frame.rectOf(parts.grid_id).?;
+    const rect = frame.rectOf(parts.captureId(position)) orelse return error.NotPlaced;
+    try testing.expect(rect.y >= grid_rect.y - 0.01 and rect.y + rect.height <= grid_rect.y + grid_rect.height + 0.01);
+}
+
+test "after the window is resized, the first photo in view stays in view in every frame, and the arrow keys and their reveal follow the new columns" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    const parts = Fixture(kit).parts;
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    const harness = fixture.harness();
+    const page = fixture.page();
+    const count = page.captures().count();
+    for (grid_scales) |scale| {
+        harness.scale = scale;
+        var window_now: [2]f32 = .{ 1440, 900 };
+        harness.ui.release(settleIn(kit, harness, window_now));
+        harness.ui.setScrollOffset(parts.grid_id, .{ 0, 37 * page.shown_grid.?.pitch + 20 });
+        for ([_]f32{ 1900, 1100, 1700, 900, 1440 }) |width| {
+            harness.ui.release(settleIn(kit, harness, window_now));
+            const columns_before = page.shown_grid.?.columns.count;
+            window_now = .{ width, 900 };
+            var shown = harness.frame(window_now);
+            var lead = firstPhotoInView(shown, parts, count) orelse return error.NothingInView;
+            for (0..resizing_frames) |_| {
+                harness.ui.release(shown);
+                shown = harness.frame(window_now);
+                try expectInView(shown, parts, lead);
+                lead = firstPhotoInView(shown, parts, count) orelse return error.NothingInView;
+            }
+            harness.ui.release(shown);
+
+            const columns = page.shown_grid.?.columns.count;
+            try testing.expect(columns != columns_before);
+            page.selected = lead;
+            page.reveal_selected = true;
+            harness.ui.release(settleIn(kit, harness, window_now));
+            for (0..14) |_| {
+                const before = page.selected;
+                pressWithin(kit, harness, .down, window_now);
+                try testing.expectEqual(@min(count - 1, before + columns), page.selected);
+                const frame = harness.frame(window_now);
+                defer harness.ui.release(frame);
+                try expectWithinGrid(frame, parts, page.selected);
+            }
+            for (0..14) |_| {
+                const before = page.selected;
+                pressWithin(kit, harness, .up, window_now);
+                try testing.expectEqual(before -| columns, page.selected);
+                const frame = harness.frame(window_now);
+                defer harness.ui.release(frame);
+                try expectWithinGrid(frame, parts, page.selected);
+            }
+        }
+    }
+}
