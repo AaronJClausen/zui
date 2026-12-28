@@ -97,6 +97,10 @@ last two:
   `zui.design.Icon` has none; a context that draws no transforms shows
   the arrows instead.
 
+*Measured.* `counts` of this and the twelve items built beside it,
+against the tree before them: every scene within 1.07%, the most in the
+smallest, 758 instructions where it ran 750.
+
 *Controls beneath a strip,* for
 `11-polish:116-controls-under-scrollbar`, found in the tour at 1440 ×
 900, 1100 × 700 and 900 × 600. The first number is the control's width,
