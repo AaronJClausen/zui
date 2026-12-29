@@ -37,7 +37,7 @@ style and the degree.
 
 - [x] no option of a motion setting reads "None", and a test pins each
   label to its value
-- [ ] the owner can say what each option does without reading its
+- [x] the owner can say what each option does without reading its
   description
 
 **Waits for** `11-polish:107-settings-groups`, which puts the two side
@@ -45,8 +45,8 @@ by side.
 
 **Spec.** §18.10, §19.17.
 
-**Status.** Built; waiting on the owner's look. The words are as
-planned.
+**Status.** Done: built, and accepted by the owner on 2026-12-28. The
+words are as planned.
 
 - **Words.** `zui_appearance`'s English: "Animations" offers All, No
   slow ones, Quick ones only and Off (`none` to `all`), so following the
@@ -100,5 +100,3 @@ planned.
   STORYBOARD.md. The template quotes no old words and needed no change.
   The tour's `README.md` still says "motion, motion pace and reduce
   motion".
-- **Remains.** The owner's look at the words and at the sample, in the
-  tour and the review.

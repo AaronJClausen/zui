@@ -35,14 +35,14 @@ it in.
   content's edge, no tile is under the least width, and the columns
   change only where one more fits
 - [x] arrow keys, reveal and scrolling are right after a resize
-- [ ] the owner's look, resizing the window
+- [x] the owner's look, resizing the window
 
 **Waits for** `16-defects:106-photo-tile-corners`, which changes the
 same tile.
 
 **Spec.** §8.1.
 
-**Status.** Built; the owner's look is left.
+**Status.** Done: built, and accepted by the owner on 2026-12-28.
 `apps/tour/src/tile_grid.zig` (imports only `std`) gives
 `columnsOf(room, least_width, gap, scale)`, whose columns are whole
 device pixels (start, width, gap and the narrowest and mean width: each
@@ -88,5 +88,3 @@ frame is in view, and Down and Up move by the new columns with the
 selected photo inside the pane. Taking out the anchoring fails that
 test. The existing Inspections, late-move, misplacement and corner tests
 pass.
-
-Remaining: the owner's look, resizing the window.

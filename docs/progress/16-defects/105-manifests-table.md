@@ -49,15 +49,14 @@ its own, which is the default sort.
   ways, for a hold, a bay and an imported manifest
 - [x] the chosen rows stay chosen through a change of sort
 - [x] no frame is late while a million rows sort
-- [ ] the contrast audit passes, and the owner has looked at the table
+- [x] the contrast audit passes, and the owner has looked at the table
   in both schemes
 
 **Waits for** nothing.
 
 **Spec.** §19.2.1.
 
-**Status.** Built; the owner's look at the table in both schemes
-remains.
+**Status.** Done: built, and accepted by the owner on 2026-12-28.
 
 - **Order.** The table opens on a new first column, *Order*, a
   container's place in the ship's loading order, which is the default

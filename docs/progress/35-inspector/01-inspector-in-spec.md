@@ -51,18 +51,19 @@ any target that has the inspector.
 
 - [x] §19.7 says all of the above, and every later item of the group
   names the part it builds
-- [ ] the owner has read it, with a drawing of the window
+- [x] the owner has read it, with a drawing of the window
 
 **Waits for** nothing.
 
 **Spec.** §19.7.
 
-**Status.** Written; it waits for the owner to read it. SPEC.md §19.7
-has twelve parts, a table of which item builds each, a drawing of the
-window and one of it docked, and the copied text for two elements of the
-tour, one of them without an id. The numbers in the drawings and the
-example are illustrations, not measured. No code changed, so nothing was
-tested or measured; §19.7.11 says what each later item measures.
+**Status.** Done: written, and approved by the owner on 2026-12-28.
+SPEC.md §19.7 has twelve parts, a table of which item builds each, a
+drawing of the window and one of it docked, and the copied text for two
+elements of the tour, one of them without an id. The numbers in the
+drawings and the example are illustrations, not measured. No code
+changed, so nothing was tested or measured; §19.7.11 says what each
+later item measures.
 
 What was chosen, and why:
 
@@ -87,5 +88,4 @@ What was chosen, and why:
   by `zuiTokens`; without them the hex stands alone.
 - **No budget for an open inspector** until its parts are measured.
 
-Source lines and streams stay open (§19.7.12). What remains is the
-owner's reading.
+Source lines and streams stay open (§19.7.12).

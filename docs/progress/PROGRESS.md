@@ -262,6 +262,9 @@ In progress: [the group](../roadmap/11-polish/README.md).
 | [`11-polish:97-hit-area-apart`](11-polish/97-hit-area-apart.md) A control's hit area grows without its look | done: `hit_size` grows a region without its look; `init` 1.2% slower, kept; accepted by the owner |
 | [`11-polish:112-padded-text`](11-polish/112-padded-text.md) A label centered by its ink costs no element of its own | done: `ui.paddedText`; every command of the tour's 14 screens where it was, to the bit; accepted by the owner |
 | [`11-polish:113-compact-terminal-text`](11-polish/113-compact-terminal-text.md) Body text takes one row in a terminal | done: a line of body text takes one row in every design; accepted by the owner |
+| [`11-polish:105-photos-fill-row`](11-polish/105-photos-fill-row.md) Photos grow to fill their row | done: columns share the room in whole device pixels, and a resize keeps the leading photo in view; accepted by the owner |
+| [`11-polish:107-settings-groups`](11-polish/107-settings-groups.md) Settings grouped by what they change | done: five groups, and no accessibility page in the tour; accepted by the owner |
+| [`11-polish:108-reduced-motion-words`](11-polish/108-reduced-motion-words.md) A motion setting that says what it does | done: *Animations* offers All, No slow ones, Quick ones only and Off, beside a sample of the motion; accepted by the owner |
 
 ## 12-font-system: The font system
 
@@ -397,6 +400,12 @@ In progress: [the group](../roadmap/16-defects/README.md).
 | [`16-defects:115-today-number-centering`](16-defects/115-today-number-centering.md) Today's number is in the middle of its day | done: today's number is centered in the whole day, and the audit finds a label larger than the box that centers it; accepted by the owner |
 | [`16-defects:118-label-overflow`](16-defects/118-label-overflow.md) A label fits the box that centers it | done: a lone label longer than the box that centers it reaches as far past both ends, and the sweeps leave no kind of label out; at most 0.33% more instructions; accepted by the owner |
 | [`16-defects:119-table-columns-line-up`](16-defects/119-table-columns-line-up.md) A table's columns line up with its header | done: a cell or title too long for its column ends in an ellipsis, so a column's width never comes from its text; 0.80% more instructions for a table with no text cut, 11.4% where many cells are cut |
+| [`16-defects:105-manifests-table`](16-defects/105-manifests-table.md) The manifests' table sorts by what it shows, and sits clear of the tree | done: *ID* sorts by the text shown, 1.1 million rows in 30 ms off the frame, and a new *Order* column is the default; accepted by the owner |
+| [`16-defects:106-photo-tile-corners`](16-defects/106-photo-tile-corners.md) A photo's four corners and its rings are the same on every tile | done: photos take the `image` role's corners, their rings are drawn outside and the picture stays put hovered or chosen; accepted by the owner |
+| [`16-defects:107-time-columns-look`](16-defects/107-time-columns-look.md) The time columns belong to their field | done: a `ColumnBed` gives the columns their field's surface and concentric corners, and the typed list lies in a panel; accepted by the owner |
+| [`16-defects:109-drag-cursor`](16-defects/109-drag-cursor.md) The cursor follows the drag, not what is under it | done: a held pointer keeps the cursor of what it holds until the release, with open and closed hands on every host; accepted by the owner |
+| [`16-defects:110-steady-field-text`](16-defects/110-steady-field-text.md) A field's text holds still as the caret moves | done: the value is one text and the caret floats over it; accepted by the owner |
+| [`16-defects:111-system-over-slider`](16-defects/111-system-over-slider.md) System overrides a slider without moving it | done: `Choices.kept` holds the user's value while the system's is followed; accepted by the owner |
 
 ## 17-draw: Drawing
 
@@ -542,3 +551,11 @@ In progress: [the group](../roadmap/34-consumers/README.md).
 | [`34-consumers:01-scaffold-and-skills`](34-consumers/01-scaffold-and-skills.md) A scaffold, guides and skills for agents outside | done |
 | [`34-consumers:08-reference-images`](34-consumers/08-reference-images.md) Comparing with a reference image | done: `png.read` reads every color type, interlaced and 16-bit, from ImageMagick and Chromium; the template compares a view with a reference PNG by named areas |
 | [`34-consumers:09-guides-gaps`](34-consumers/09-guides-gaps.md) What the guides leave out | done: materials, `focusShown`, streams' capacities and `.unchecked` are in the guides, and an agent given only the guides drew a moving shader backdrop with a material |
+
+## 35-inspector: The inspector
+
+In progress: [the group](../roadmap/35-inspector/README.md).
+
+| Item | Status |
+|---|---|
+| [`35-inspector:01-inspector-in-spec`](35-inspector/01-inspector-in-spec.md) The inspector, in the spec | done: SPEC.md §19.7; approved by the owner |

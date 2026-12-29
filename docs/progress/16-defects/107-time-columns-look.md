@@ -46,16 +46,14 @@ sunken surface alone, as text fields have no outline at rest.
   every scheme
 - [x] no child crosses the field's corner at any corner size, shape or
   spacing
-- [ ] the owner's look at `TimePicker`'s permutations in the review, and
+- [x] the owner's look at `TimePicker`'s permutations in the review, and
   at the delay report
 
 **Waits for** nothing.
 
 **Spec.** §18.7, §19.2.
 
-**Status.** Built. The owner accepted `TimePicker`'s permutations in the
-review on 2026-12-28; the typed list, which they do not show open, and
-the delay report remain.
+**Status.** Done: built, and accepted by the owner on 2026-12-28.
 
 - `SlidingColumnOptions.bed`, a `ColumnBed` (surface, corners and the
   room between them; `ColumnBed.within(style)` takes them from a part's
@@ -100,7 +98,5 @@ the delay report remain.
   `test-unit-3`, `check` in core, the review's
   `designed equal or aligned` and the tour's `crosses its container`,
   portal and delay tests pass.
-- Remains: the owner's look at the permutations and at the delay report;
-  if the field wants more room, `.time_field`'s `.y` is the one value to
-  raise. `docs/feature-tour.*` and `plugins/zui/` are not touched
-  (`ColumnBed` is new public API for the orchestrator to place).
+- If the field ever wants more room, `.time_field`'s `.y` is the one
+  value to raise. The feature tour says what a `ColumnBed` is.

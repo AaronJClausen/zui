@@ -44,13 +44,13 @@ if the user never set one: planned, the system's value.
   disabled, and 100% reported, then unticks and finds 130%
 - [x] keys and drags on the disabled slider change nothing
 - [x] a value kept while following survives a saved round trip
-- [ ] the owner's look at the tour's Settings
+- [x] the owner's look at the tour's Settings
 
 **Waits for** nothing.
 
 **Spec.** §18.3, §18.10, §19.17.
 
-**Status.** Built; the owner's look remains.
+**Status.** Done: built, and accepted by the owner on 2026-12-28.
 
 - **Where the kept value lives:** `Choices.kept`, a
   `zui_design.KeptValues` with an optional for `contrast`,

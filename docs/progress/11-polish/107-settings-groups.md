@@ -51,13 +51,13 @@ group: planned, one page with the groups as its index.
 - [x] the tour has no accessibility page, and every setting that was on
   it is found under its group
 - [x] every group fits 360 units at text scales 1 and 2
-- [ ] the owner's look
+- [x] the owner's look
 
 **Waits for** nothing.
 
 **Spec.** §18.3, §18.10, §19.17.
 
-**Status.** Built; waiting on the owner's look.
+**Status.** Done: built, and accepted by the owner on 2026-12-28.
 
 - **Built.** `SettingGroup` is the five groups, `Setting`'s order is
   theirs (nothing saves or sends a setting as a number), and
@@ -87,4 +87,3 @@ group: planned, one page with the groups as its index.
   text scales 1 and 2; in the tour, each setting and each of its own
   inside its group's box, the index, and its rows' controls in line with
   the settings' at scales 1, 1.25, 1.5 and 2, mirrored too.
-- **Remains:** the owner's look.

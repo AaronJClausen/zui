@@ -49,14 +49,14 @@ cannot yet say they refuse.
   own cursor and over nothing, and finds `grabbing` until the release
 - [x] the same for a slider and a divider with their own shapes
 - [x] each host's test finds the two hands distinct
-- [ ] the owner drags the map, a card and a node past their edges and
+- [x] the owner drags the map, a card and a node past their edges and
   past the window's
 
 **Waits for** nothing.
 
 **Spec.** §7.3, §11.4, §11.5.
 
-**Status.** Built; the owner's look remains.
+**Status.** Done: built, and accepted by the owner on 2026-12-28.
 
 - **What holds.** A contact remembers its press as a `Grip`
   (`core/src/interaction.zig`): the hit regions the press went through,
@@ -95,6 +95,6 @@ cannot yet say they refuse.
   `endFrame` where nothing is pressed, at most +0.26% (762 to 764 in an
   almost empty frame) and +0.01% or less elsewhere; `declare` within
   0.01%, and with a press -1.20% and -1.10%.
-- **Remains.** The owner's drags, and the test of Windows' own cursors
-  (`hosts/native/windows/conformance.zig`), which compiles here and runs
-  only on Windows.
+- **Windows.** The test of its own cursors
+  (`hosts/native/windows/conformance.zig`) runs only there. The owner
+  was asked to run it, and answered that everything was checked.

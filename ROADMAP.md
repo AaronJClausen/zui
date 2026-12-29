@@ -117,7 +117,7 @@ An item is named `{group}:{item}`, each part a number and a name:
 | [32, live frame statistics](docs/roadmap/32-stats/README.md) | added at the owner's request of 2026-12-05: an application's frame statistics written, only when its build declares them, into a ring of shared memory that a viewer in another process finds, reads and draws on its own clock, on Linux, Windows and the web; no application draws a performance readout of its own | not started |
 | [33, adaptive applications](docs/roadmap/33-adaptive/README.md) | added at the owner's request of 2026-12-07: an application declared once and arranged well on a phone, a tablet, a foldable, a desktop window of any shape, a handheld and a TV, behaving as each one's users expect and never moving what they are using | not started |
 | [34, agents that build applications](docs/roadmap/34-consumers/README.md) | added at the owner's request of 2026-12-07: apps made from tested parts, guides that match the zui they are built on, and skills for every vendor's agent | in progress: the scaffold, eight guides and six skills are built; next, the first installs |
-| [35, the inspector](docs/roadmap/35-inspector/README.md), [36, selection](docs/roadmap/36-selection/README.md), [37, key bindings](docs/roadmap/37-key-bindings/README.md) | added at the owner's request of 2026-12-23: the debug overlay as a window of its own; text and several things at once selected; every shortcut an action its user can rebind | not started |
+| [35, the inspector](docs/roadmap/35-inspector/README.md), [36, selection](docs/roadmap/36-selection/README.md), [37, key bindings](docs/roadmap/37-key-bindings/README.md) | added at the owner's request of 2026-12-23: the debug overlay as a window of its own; text and several things at once selected; every shortcut an action its user can rebind | in progress: the inspector is in the spec (SPEC.md §19.7) |
 
 No release is tagged; everything is on `main`. From here, work is
 tracked by stage rather than by release number. Each stage may be tagged
@@ -171,22 +171,12 @@ last package has landed.
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
 | `16-defects:116-ci-job-headroom` | `.github/workflows/`, `.github/actions/`, `core/build.zig` | | waiting on CI: three full-matrix runs and the push's own, each whole job under 480 s but for those "not acquired by Runner"; and in a second run, the Weston packages restored from the cache |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
-| `16-defects:105-manifests-table` | `apps/tour/`, `core/zui_widgets/` | | waiting on the owner: built; the owner's look at the tour's Manifests in both schemes |
-| `16-defects:106-photo-tile-corners` | `apps/tour/` | | waiting on the owner: built; the owner's look at the tour's Inspections |
-| `11-polish:105-photos-fill-row` | `apps/tour/` | `16-defects:106-photo-tile-corners` | waiting on the owner: built; the owner's look at the tour's Inspections at several widths |
-| `16-defects:107-time-columns-look` | `core/zui_widgets/`, `core/zui_widgets_data/` | | waiting on the owner: built; its columns accepted in the review; the owner's look at its typed list, open, and at the tour's delay report |
 | `11-polish:106-banner-placement` | `core/zui_widgets/`, `apps/tour/` | | |
-| `16-defects:109-drag-cursor` | `SPEC.md`, `core/src/`, `core/zui_widgets_views/`, `hosts/native/`, `apps/tour/` | | waiting on the owner: built; the owner drags the map, a card and a node past their edges and the window's; and the hands' own test on Windows, `conformance` in `hosts/native/` |
-| `16-defects:110-steady-field-text` | `core/zui_widgets/` | | waiting on the owner: built; the owner types in the tour's fields |
-| `16-defects:111-system-over-slider` | `SPEC.md`, `core/zui_design/`, `core/zui_appearance/` | | waiting on the owner: built; the owner's look at the tour's Settings |
 | `16-defects:112-color-picker-clipping` | `core/zui_widgets_data/` | | |
 | `16-defects:113-blank-window-at-launch` | `core/zui_app/`, `hosts/` | | open decision 14: its first slice finds the cause and measures the options; then the owner's choice |
-| `11-polish:107-settings-groups` | `SPEC.md`, `core/zui_design/`, `core/zui_appearance/`, `apps/tour/` | | waiting on the owner: built; the owner's look at the tour's Settings |
-| `11-polish:108-reduced-motion-words` | `core/zui_appearance/`, `apps/tour/` | `11-polish:107-settings-groups` | waiting on the owner: built; the owner's look at the tour's Settings |
 | `11-polish:109-color-spaces` | `core/zui_color/`, `core/zui_widgets_data/` | `16-defects:112-color-picker-clipping` | |
 | `11-polish:110-adjust-every-color` | `SPEC.md`, `core/zui_design/`, `apps/tour/` | | open decision 15: its first slice compares the ways in images; then the owner's choice |
 | `11-polish:111-field-selection` | `core/src/`, `core/zui_widgets/`, `hosts/` | `16-defects:110-steady-field-text` | |
-| `35-inspector:01-inspector-in-spec` | `SPEC.md` | | waiting on the owner: written; the owner's reading of §19.7 |
 | `35-inspector:02-snapshot-and-picker` | `core/src/`, `core/zui_debug/` | `35-inspector:01-inspector-in-spec` | |
 | `35-inspector:03-inspector-view` | `core/zui_debug/`, `core/zui_widgets_data/` | `35-inspector:02-snapshot-and-picker` | |
 | `35-inspector:04-own-window` | `core/zui_app/`, `core/zui_debug/`, `apps/tour/`, `hosts/`, `examples/template/` | `35-inspector:03-inspector-view` | |

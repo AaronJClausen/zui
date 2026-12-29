@@ -24,13 +24,10 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:100-brand-over-design` An application's brand over a design | not started: decision 10 made on 2026-12-26 |
 | `11-polish:101-corner-system` One corner system, any shape | not started; open decision 12, its discovery planned outside this repository |
 | `11-polish:104-tour-window-material` The system's material behind the whole tour | waiting on the owner's look |
-| `11-polish:105-photos-fill-row` Photos grow to fill their row | waiting on the owner's look |
 | `11-polish:106-banner-placement` A banner spans its window, or sits within it | not started |
-| `11-polish:107-settings-groups` Settings grouped by what they change | waiting on the owner's look |
-| `11-polish:108-reduced-motion-words` A motion setting that says what it does | waiting on the owner's look |
 | `11-polish:109-color-spaces` A color picker in the user's own color space | not started; waits on `16-defects:112-color-picker-clipping` |
 | `11-polish:110-adjust-every-color` A color adjustment reaches every color of the interface | not started; open decision 15 |
-| `11-polish:111-field-selection` Selecting and editing in a text field | not started; waits on `16-defects:110-steady-field-text` |
+| `11-polish:111-field-selection` Selecting and editing in a text field | not started |
 | `11-polish:114-contrast-balance` Contrast that serves the user and frees the designer | not started; open decision 18, its research first |
 | `11-polish:115-user-settings-button` Every application gives its users the controls they need | not started; open decision 19, its research first |
 | `11-polish:116-controls-under-scrollbar` A control beneath a scrollbar can still be used | not started; open decision 20, its research first |

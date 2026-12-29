@@ -44,13 +44,13 @@ rectangles, which is what the call site forgot.
   every corner size and shape
 - [x] the picture's rectangle is the same idle, hovered and chosen
 - [x] a photo of every verdict shows hover and choice
-- [ ] the owner's look
+- [x] the owner's look
 
 **Waits for** nothing.
 
 **Spec.** §8.3, §18.7.
 
-**Status.** Built; waits only for the owner's look.
+**Status.** Done: built, and accepted by the owner on 2026-12-28.
 
 - **Corners.** A photo takes its radius and shape from the design's
   `image` role (`tokens.corner_radii` and `corner_shapes`), fitted to
@@ -108,5 +108,5 @@ rectangles, which is what the call site forgot.
   radius a pixel short of a pill, though at scale 1 it is drawn round.
   The test takes the drawn shape from the photo's own command where the
   role's radius fills the side. No difference for ARCHITECTURE.md §7.
-- **Left.** The owner's look. When `17-draw:07-vocabulary` lands clips
-  with rounded corners, the apron's trick and the clearance go.
+- **Later.** When `17-draw:07-vocabulary` lands clips with rounded
+  corners, the apron's trick and the clearance go.

@@ -35,13 +35,13 @@ which text and search fields share.
 - [x] a click lands on the boundary nearest it, on both sides of the
   caret
 - [x] a composed text is still drawn at the caret
-- [ ] the owner types in the tour's fields
+- [x] the owner types in the tour's fields
 
 **Waits for** nothing.
 
 **Spec.** §7.4, §19.2.
 
-**Status.** Built; the owner's look in the tour's fields remains.
+**Status.** Done: built, and accepted by the owner on 2026-12-28.
 
 - **What a field draws.** `editableLine` puts the value in one element,
   `id.child("line")`, inside the scrolled one: one text, or one set of
