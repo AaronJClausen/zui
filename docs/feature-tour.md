@@ -945,7 +945,9 @@ id answers for the frame being declared: `clicked`, `hovered`,
 `pressed`, `focused`, and `widgetState`, which folds them into one enum
 for styling. A disabled element still blocks what is beneath it but is
 never pressed, clicked or focused. `cursor` picks the pointer shape
-while the element is hot.
+while the element is hot. A held pointer keeps the cursor of what it
+holds until the release, wherever it goes, and shows `grab`, the open
+hand, closed.
 
 Without the widgets module, this is the whole recipe for a button:
 
@@ -1598,16 +1600,17 @@ fn handleSystemEvents(app: *App, ui: *Ui) void {
 ### Requests to the host: cursor and text input · *shipped*
 
 A frame asks the host for things the renderer doesn't handle. The
-pointer shape comes from the hovered element's `cursor`. The text-input
-session comes from `requestTextInput`, which a focused editable calls
-each frame with the element it draws as its caret, its text, its
-selection, its revision and what it is for, so the host can place the
-IME window and an on-screen keyboard can offer the right keys and
-predict from the text around the caret; a `password` or `pin` field
-sends none of its text. The host's preedit arrives as `ui.composition()`
-and its own edits as `ui.textEdits()`, beside `typedText()`. The host
-reads the requests with `frame.requests()` and applies them as its
-platform allows; its README says how.
+pointer shape comes from the `cursor` of the element the pointer holds,
+or else of the one it hovers. The text-input session comes from
+`requestTextInput`, which a focused editable calls each frame with the
+element it draws as its caret, its text, its selection, its revision and
+what it is for, so the host can place the IME window and an on-screen
+keyboard can offer the right keys and predict from the text around the
+caret; a `password` or `pin` field sends none of its text. The host's
+preedit arrives as `ui.composition()` and its own edits as
+`ui.textEdits()`, beside `typedText()`. The host reads the requests with
+`frame.requests()` and applies them as its platform allows; its README
+says how.
 
 `src/ui/search.zig`
 

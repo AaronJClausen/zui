@@ -1390,6 +1390,20 @@ test "requests reach the window: the cursor it shows, and an IME only while text
     try testing.expect(!window.main().thread_state.ime_enabled);
 }
 
+test "the open and closed hands are cursors of their own" {
+    var window: HiddenWindow = .{};
+    try window.open(1);
+    defer window.close();
+    const cursors = &window.main().thread_state.cursors;
+    const open = cursors.get(.grab).?;
+    const closed = cursors.get(.grabbing).?;
+    try testing.expect(open != closed);
+    for ([_]zui.Cursor{ .pointer, .move }) |system_cursor| {
+        try testing.expect(cursors.get(system_cursor) != open);
+        try testing.expect(cursors.get(system_cursor) != closed);
+    }
+}
+
 fn expectAppliedWithin(host: *Host, requests: zui.HostRequests) !void {
     for (0..200) |_| {
         if (std.meta.eql(host.windowById(.main).?.thread_state.applied, requests)) return;

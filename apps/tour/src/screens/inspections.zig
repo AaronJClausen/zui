@@ -680,7 +680,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{
                     .id = id,
                     .interactive = true,
-                    .cursor = if (is_dragged) .grabbing else .pointer,
+                    .cursor = .grab,
                     .gestures = .{ .drag = true },
                     .semantics = .{ .role = .option, .label = name, .value = .{ .text = verdictWord(shell, verdict) }, .state = .{ .selected = is_selected } },
                     .layout = .{ .direction = .top_to_bottom, .sizing = .{ .width = .fixed(size.picture[0]), .height = .fixed(size.height()) }, .child_gap = size.caption_gap },

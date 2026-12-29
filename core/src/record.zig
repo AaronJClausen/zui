@@ -329,7 +329,9 @@ pub const Cursor = enum(u8) {
     text,
     crosshair,
     move,
+    /// An open hand, over what can be dragged; `grabbing` while it is held.
     grab,
+    /// A closed hand.
     grabbing,
     not_allowed,
     wait,

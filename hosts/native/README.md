@@ -169,7 +169,8 @@ while the user drags its edges or moves it. It:
 - reports files dropped onto the window (`WM_DROPFILES`) as
   `data_dropped`, with their paths and where; it takes no dragged text
   or links, and sends no `drag_over`;
-- sets the cursor a frame asks for;
+- sets the cursor a frame asks for, the open and the closed hand drawn
+  by zui, since Windows has neither;
 - lets the IME compose while a frame's text-input request names a field,
   through IMM32, and turns it off while none does or the field is
   concealed. Composing text is a `composition` with its caret and the
@@ -431,10 +432,10 @@ loop to escape. So far it:
   held, the latest state is drawn once one is released;
 - sets the cursor a frame asks for: through `wp_cursor_shape_v1` where
   the compositor offers it, and otherwise as a built-in image (an arrow,
-  an I-beam, a hand, a crosshair, a move cross and four resize arrows;
-  the other cursors show the arrow), drawn at the window's scale into
-  memory shared with the compositor at `init` and set with
-  `wl_pointer.set_cursor`.
+  an I-beam, a pointing, an open and a closed hand, a crosshair, a move
+  cross and four resize arrows; the other cursors show the arrow), drawn
+  at the window's scale into memory shared with the compositor at `init`
+  and set with `wl_pointer.set_cursor`.
   `ZUI_HOST_WAYLAND_IGNORE=xdg-decoration,cursor-shape`, or
   `ignored_wayland_globals` set before `init`, leaves either protocol
   unbound, so the title bar and the images show on any compositor;

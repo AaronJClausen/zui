@@ -1460,6 +1460,7 @@ pub fn Context(comptime config: Config) type {
             if (features.chrome_regions) if (frame.frameSlot().chrome_list.declared_count != 0) finishChrome(frame);
             if (features.safety_sweeps) if (frame.sweep()) |failure| panicOnSweepFailure(frame, failure);
             if (self.text_input != null) @call(.never_inline, finishTextInput, .{ self, frame });
+            if (self.memory.input.cursor_may_be_held) @call(.never_inline, requestHeldCursor, .{ self, frame });
 
             const results = &self.memory.results;
             results.has_frame = true;
@@ -2552,8 +2553,18 @@ pub fn Context(comptime config: Config) type {
             }
         }
 
+        fn requestHeldCursor(self: *Self, frame: *Frame) void {
+            const input_state = &self.memory.input;
+            input_state.cursor_may_be_held = for (&input_state.contacts) |*slot| {
+                if (slot.*) |*contact| if (contact.hovers() and contact.buttons.count() != 0) break true;
+            } else false;
+            const contact = input_state.hoveringContact() orelse return;
+            if (contact.heldCursor()) |cursor| frame.host_requests.cursor = cursor;
+        }
+
         fn offerCursor(self: *Self, frame: *Frame, hash: u64, cursor: Cursor) void {
             const contact = self.memory.input.hoveringContact() orelse return;
+            if (contact.buttons.count() != 0) contact.grip.keepCursor(hash, cursor);
             const chain_position = std.mem.indexOfScalar(u64, contact.hover_chain[0..contact.hover_count], hash) orelse return;
             if (chain_position >= self.cursor_chain_position) return;
             self.cursor_chain_position = chain_position;
@@ -2774,6 +2785,8 @@ pub fn Context(comptime config: Config) type {
                             self.startZoom(contact, pressed_region);
                         }
                     }
+                    const holds_from_here = down.button == .primary or contact.buttons.count() == 1;
+                    if (contact.hovers() and holds_from_here) self.takeGrip(contact, pressed_region, hot);
                     if (down.button != .primary) {
                         const target = if (hot) |region| if (results.regions[region].flags.disabled) 0 else results.regions[region].hash else 0;
                         if (down.button == .secondary) contact.secondary_target = target;
@@ -3026,6 +3039,21 @@ pub fn Context(comptime config: Config) type {
             return hot;
         }
 
+        fn takeGrip(self: *Self, contact: *InputState.Slot, topmost: ?u32, hot: ?u32) void {
+            const results = &self.memory.results;
+            contact.grip = .{};
+            self.memory.input.cursor_may_be_held = true;
+            if (hot) |region_index| {
+                const region = &results.regions[region_index];
+                if (!region.flags.disabled) contact.grip.pressed = region.hash;
+            }
+            var region_index = topmost orelse return;
+            while (region_index != Results.no_region) : (region_index = results.regions[region_index].parent) {
+                const region = &results.regions[region_index];
+                if (results.hits(region, contact.pointer.position)) contact.grip.append(region.hash);
+            }
+        }
+
         fn press(self: *Self, contact: *InputState.Slot, hot: ?u32) void {
             const input_state = &self.memory.input;
             const results = &self.memory.results;
@@ -3185,6 +3213,7 @@ pub fn Context(comptime config: Config) type {
                 const owner = self.panOwner(gesture.press_position, axis, moved[axis], contact.pointer.kind) orelse return;
                 if (!owner.pans(axis, contact.pointer.kind)) return self.startDragging(contact, owner.hash);
                 gesture.pan_owner = owner.hash;
+                contact.grip.include(owner.hash);
                 gesture.pan_axes = if (owner.pans(1 - axis, contact.pointer.kind)) .both else if (axis == 0) .horizontal else .vertical;
                 if (contact.press_target != owner.hash) contact.press_target = 0;
             }
@@ -3478,6 +3507,7 @@ pub fn Context(comptime config: Config) type {
             const gesture = &contact.gesture;
             self.endZoom(contact);
             gesture.drag_source = source_hash;
+            contact.grip.include(source_hash);
             gesture.past_drag_threshold = true;
             gesture.pan_owner = 0;
             gesture.pan_axes = .none;

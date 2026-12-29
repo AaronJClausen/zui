@@ -723,7 +723,7 @@ pub fn Using(comptime kit: type) type {
                 ui.open(.{
                     .id = id,
                     .focusable = true,
-                    .cursor = if (!column.isPlanned()) null else if (drag != null) .grabbing else .grab,
+                    .cursor = if (column.isPlanned()) .grab else null,
                     .gestures = .{ .drag = column.isPlanned(), .long_press = true },
                     .semantics = .{ .role = .button, .label = label, .actions = if (column.isPlanned()) .initMany(&.{ .show_menu, .focus, .adjust }) else .initMany(&.{ .show_menu, .focus }) },
                     .exit = if (column == .departing) .{ .seconds = departure_fade_seconds, .fade = .ease_out } else null,

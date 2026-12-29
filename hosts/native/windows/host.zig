@@ -17,6 +17,7 @@ const Inbox = @import("../shared/inbox.zig").Inbox;
 const TextSession = @import("../shared/text_session.zig").TextSession;
 const ApplicationVisibility = @import("../shared/application_visibility.zig").ApplicationVisibility;
 const chrome_regions = @import("../shared/chrome_regions.zig");
+const cursor_shapes = @import("../shared/cursor_shapes.zig");
 const field_defaults = @import("../shared/field_defaults.zig");
 const refresh_timing = @import("../shared/refresh_timing.zig");
 const environment_changes = @import("../shared/environment_changes.zig");
@@ -214,6 +215,9 @@ pub const Host = struct {
     closing: bool,
     visibility: ApplicationVisibility,
     message_window_destroyed: bool,
+    /// Windows has neither hand of its own.
+    open_hand: ?win32.HCURSOR,
+    closed_hand: ?win32.HCURSOR,
 
     file_watches: file_watch.Watches,
     text_scale_watch: RegistryWatch,
@@ -1056,6 +1060,8 @@ pub const Host = struct {
             .closing = false,
             .visibility = .{},
             .message_window_destroyed = false,
+            .open_hand = null,
+            .closed_hand = null,
             .file_watches = .{},
             .text_scale_watch = .{},
             .scroll_bars_watch = .{},
@@ -1438,6 +1444,11 @@ pub const Host = struct {
             _ = win32.SetEvent(self.window_created);
             return;
         };
+        self.open_hand = self.createCursor(.grab);
+        self.closed_hand = self.createCursor(.grabbing);
+        defer for ([_]?win32.HCURSOR{ self.open_hand, self.closed_hand }) |hand| {
+            if (hand) |created| _ = win32.DestroyCursor(created);
+        };
         self.createWindow(&self.windows[0]);
         if (self.windows[0].thread_state.init_error != null) {
             _ = win32.DestroyWindow(self.message_window);
@@ -1562,7 +1573,7 @@ pub const Host = struct {
     fn createWin32Window(window: *Window) !win32.HWND {
         const instance = win32.GetModuleHandleW(null);
         const state = &window.thread_state;
-        for (std.enums.values(zui.Cursor)) |cursor| state.cursors.set(cursor, win32.LoadCursorW(null, cursorResource(cursor)));
+        for (std.enums.values(zui.Cursor)) |cursor| state.cursors.set(cursor, window.host.cursorHandle(cursor));
         const class: win32.WNDCLASSEXW = .{
             .style = win32.CS_OWNDC | win32.CS_HREDRAW | win32.CS_VREDRAW,
             .lpfnWndProc = windowProcedure,
@@ -1838,6 +1849,21 @@ pub const Host = struct {
         if (win32.GetSystemPowerStatus(&status) == 0) return .plugged;
         if (status.SystemStatusFlag & 1 != 0) return .saver;
         return if (status.ACLineStatus == 0) .battery else .plugged;
+    }
+
+    fn createCursor(self: *const Host, cursor: zui.Cursor) ?win32.HCURSOR {
+        const system_size = win32.GetSystemMetricsForDpi(win32.SM_CXCURSOR, win32.GetDpiForWindow(self.message_window));
+        const masked: cursor_shapes.MaskedCursor = .of(cursor_shapes.shapeOf(cursor), @intCast(@max(system_size, 0)));
+        return win32.CreateCursor(win32.GetModuleHandleW(null), @intCast(masked.hotspot[0]), @intCast(masked.hotspot[1]), @intCast(masked.size), @intCast(masked.size), &masked.and_mask, &masked.xor_mask);
+    }
+
+    fn cursorHandle(self: *const Host, cursor: zui.Cursor) ?win32.HCURSOR {
+        const drawn = switch (cursor) {
+            .grab => self.open_hand,
+            .grabbing => self.closed_hand,
+            else => null,
+        };
+        return drawn orelse win32.LoadCursorW(null, cursorResource(cursor));
     }
 
     fn cursorResource(cursor: zui.Cursor) usize {

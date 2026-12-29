@@ -943,6 +943,192 @@ test "a touch never changes the cursor" {
     try testing.expectEqual(zui.Cursor.default, (try harness.end()).requests().cursor);
 }
 
+/// A row of parts 100×40, then a map 200×40 with a 50×40 marker at its
+/// left, a node 50×40 inside it whose recognizer claims every press, and
+/// nothing past 700.
+const HeldScene = struct {
+    const card: zui.Id = .of("card");
+    const map: zui.Id = .of("map");
+    const node: zui.Id = .of("node");
+
+    card_declared: bool = true,
+    card_cursor: zui.Cursor = .grab,
+
+    fn declare(scene: HeldScene, ui: *Ui) void {
+        const part = support.fixedLayout(100, 40);
+        ui.open(.{ .layout = .{ .direction = .left_to_right } });
+        ui.open(.{ .id = .of("row"), .interactive = true, .cursor = .help, .layout = .{ .direction = .left_to_right } });
+        if (scene.card_declared) {
+            ui.open(.{ .id = card, .gestures = .{ .drag = true }, .cursor = scene.card_cursor, .layout = part });
+            ui.box(.{ .id = .of("card's handle"), .interactive = true, .layout = support.fixedLayout(20, 40) });
+            ui.close();
+        } else ui.box(.{ .layout = part });
+        ui.box(.{ .id = .of("button"), .interactive = true, .cursor = .text, .layout = part });
+        ui.box(.{ .id = .of("slider"), .gestures = .{ .pan = .horizontal }, .cursor = .pointer, .layout = part });
+        ui.box(.{ .id = .of("divider"), .focusable = true, .cursor = .resize_horizontal, .layout = part });
+        ui.close();
+        ui.box(.{ .id = .of("plain"), .interactive = true, .layout = part });
+        ui.open(.{ .id = map, .gestures = .{ .pan = .both }, .cursor = .grab, .layout = .{ .direction = .left_to_right, .sizing = support.fixedSizing(200, 40) } });
+        ui.box(.{ .id = .of("marker"), .interactive = true, .cursor = .pointer, .layout = support.fixedLayout(50, 40) });
+        ui.open(.{ .id = node, .gestures = .{ .custom = true }, .cursor = .crosshair, .layout = support.fixedLayout(50, 40) });
+        ui.box(.{ .id = .of("node's port"), .interactive = true, .cursor = .pointer, .layout = support.fixedLayout(10, 40) });
+        ui.close();
+        ui.close();
+        ui.close();
+        var events = ui.pointerEvents(node);
+        while (events.next()) |event| if (event == .pointer_down) ui.claim(event.pointer_down.pointer.id);
+    }
+
+    fn cursorAfter(scene: HeldScene, harness: *Harness, events: []const zui.Event) !zui.Cursor {
+        scene.declare(harness.beginEvents(events));
+        return (try harness.end()).requests().cursor;
+    }
+};
+
+fn mouseDown(x: f32) zui.Event {
+    return .{ .pointer_down = .{ .pointer = support.mouse(.{ x, 10 }) } };
+}
+
+fn mouseMove(x: f32) zui.Event {
+    return .{ .pointer_move = .{ .pointer = support.mouse(.{ x, 10 }) } };
+}
+
+fn mouseUp(x: f32) zui.Event {
+    return .{ .pointer_up = .{ .pointer = support.mouse(.{ x, 10 }) } };
+}
+
+const over_card = 50;
+const over_button = 150;
+const over_slider = 250;
+const over_divider = 350;
+const over_plain = 450;
+const over_marker = 520;
+const over_map = 650;
+const over_nothing = 750;
+
+test "an open hand closes at the press and stays closed wherever the drag goes, until the release" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const scene: HeldScene = .{};
+
+    _ = try scene.cursorAfter(&harness, &.{});
+    try testing.expectEqual(zui.Cursor.grab, try scene.cursorAfter(&harness, &.{mouseMove(over_card)}));
+    try testing.expectEqual(zui.Cursor.grabbing, try scene.cursorAfter(&harness, &.{mouseDown(over_card)}));
+    for ([_]f32{ over_card + 2, over_button, over_nothing, over_button }) |x| {
+        try testing.expectEqual(zui.Cursor.grabbing, try scene.cursorAfter(&harness, &.{mouseMove(x)}));
+    }
+    try testing.expectEqual(zui.Cursor.grabbing, try scene.cursorAfter(&harness, &.{.{ .pointer_leave = .mouse }}));
+    try testing.expectEqual(zui.Cursor.text, try scene.cursorAfter(&harness, &.{mouseUp(over_button)}));
+    try testing.expectEqual(zui.Cursor.grab, try scene.cursorAfter(&harness, &.{mouseMove(over_card)}));
+}
+
+test "a held slider and a held divider keep their own cursors away from them" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const scene: HeldScene = .{};
+
+    _ = try scene.cursorAfter(&harness, &.{});
+    const Held = struct { from: f32, cursor: zui.Cursor };
+    for ([_]Held{ .{ .from = over_slider, .cursor = .pointer }, .{ .from = over_divider, .cursor = .resize_horizontal } }) |held| {
+        try testing.expectEqual(held.cursor, try scene.cursorAfter(&harness, &.{mouseDown(held.from)}));
+        for ([_]f32{ held.from + 10, over_button, over_card, over_nothing }) |x| {
+            try testing.expectEqual(held.cursor, try scene.cursorAfter(&harness, &.{mouseMove(x)}));
+        }
+        try testing.expectEqual(zui.Cursor.default, try scene.cursorAfter(&harness, &.{mouseUp(over_nothing)}));
+    }
+}
+
+test "the cursor of a held element stays when the element is no longer declared" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+
+    _ = try (HeldScene{}).cursorAfter(&harness, &.{});
+    _ = try (HeldScene{}).cursorAfter(&harness, &.{mouseDown(over_card)});
+    const without_card: HeldScene = .{ .card_declared = false };
+    for ([_]f32{ over_button, over_nothing, over_card }) |x| {
+        try testing.expectEqual(zui.Cursor.grabbing, try without_card.cursorAfter(&harness, &.{mouseMove(x)}));
+    }
+    try testing.expectEqual(zui.Cursor.text, try without_card.cursorAfter(&harness, &.{mouseUp(over_button)}));
+}
+
+test "a held element without a cursor takes the nearest around it that has one, and follows a change of it" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const over_handle = 10;
+
+    _ = try (HeldScene{}).cursorAfter(&harness, &.{});
+    try testing.expectEqual(zui.Cursor.grabbing, try (HeldScene{}).cursorAfter(&harness, &.{mouseDown(over_handle)}));
+    try testing.expectEqual(zui.Cursor.crosshair, try (HeldScene{ .card_cursor = .crosshair }).cursorAfter(&harness, &.{mouseMove(over_button)}));
+    _ = try (HeldScene{}).cursorAfter(&harness, &.{mouseUp(over_button)});
+
+    try testing.expectEqual(zui.Cursor.default, try (HeldScene{}).cursorAfter(&harness, &.{mouseDown(over_plain)}));
+    try testing.expectEqual(zui.Cursor.default, try (HeldScene{}).cursorAfter(&harness, &.{mouseMove(over_button)}));
+}
+
+test "the cursor goes to what takes the pointer: a pan's owner, or a recognizer that claims it" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const scene: HeldScene = .{};
+    const over_port = 555;
+
+    _ = try scene.cursorAfter(&harness, &.{});
+    try testing.expectEqual(zui.Cursor.pointer, try scene.cursorAfter(&harness, &.{mouseDown(over_marker)}));
+    try testing.expectEqual(zui.Cursor.grabbing, try scene.cursorAfter(&harness, &.{mouseMove(over_marker + 20)}));
+    try testing.expectEqual(zui.Cursor.grabbing, try scene.cursorAfter(&harness, &.{mouseMove(over_button)}));
+    _ = try scene.cursorAfter(&harness, &.{mouseUp(over_nothing)});
+
+    try testing.expectEqual(zui.Cursor.pointer, try scene.cursorAfter(&harness, &.{mouseDown(over_port)}));
+    try testing.expectEqual(zui.Cursor.crosshair, try scene.cursorAfter(&harness, &.{mouseMove(over_button)}));
+    _ = try scene.cursorAfter(&harness, &.{mouseUp(over_nothing)});
+}
+
+test "another button holds what it pressed, whatever the primary button panned before" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const scene: HeldScene = .{};
+
+    _ = try scene.cursorAfter(&harness, &.{});
+    _ = try scene.cursorAfter(&harness, &.{ mouseDown(over_map), mouseMove(over_map + 20), mouseUp(over_map + 20) });
+    const secondary_down: zui.Event = .{ .pointer_down = .{ .pointer = support.mouse(.{ over_marker, 10 }), .button = .secondary } };
+    try testing.expectEqual(zui.Cursor.pointer, try scene.cursorAfter(&harness, &.{secondary_down}));
+    try testing.expectEqual(zui.Cursor.pointer, try scene.cursorAfter(&harness, &.{mouseMove(over_button)}));
+    const secondary_up: zui.Event = .{ .pointer_up = .{ .pointer = support.mouse(.{ over_button, 10 }), .button = .secondary } };
+    try testing.expectEqual(zui.Cursor.text, try scene.cursorAfter(&harness, &.{secondary_up}));
+}
+
+test "a press on nothing, or one Escape cancelled, holds nothing, so the cursor follows the hover" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const scene: HeldScene = .{};
+
+    _ = try scene.cursorAfter(&harness, &.{});
+    _ = try scene.cursorAfter(&harness, &.{mouseDown(over_nothing)});
+    try testing.expectEqual(zui.Cursor.text, try scene.cursorAfter(&harness, &.{mouseMove(over_button)}));
+    _ = try scene.cursorAfter(&harness, &.{mouseUp(over_button)});
+
+    _ = try scene.cursorAfter(&harness, &.{mouseDown(over_divider)});
+    _ = try scene.cursorAfter(&harness, &.{.{ .key_down = .{ .key = .escape, .at = .zero } }});
+    try testing.expectEqual(zui.Cursor.text, try scene.cursorAfter(&harness, &.{mouseMove(over_button)}));
+}
+
+test "a held touch never changes the cursor" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const scene: HeldScene = .{};
+
+    _ = try scene.cursorAfter(&harness, &.{});
+    try testing.expectEqual(zui.Cursor.default, try scene.cursorAfter(&harness, &.{.{ .pointer_down = .{ .pointer = support.touch(1, .{ over_card, 10 }) } }}));
+    try testing.expectEqual(zui.Cursor.default, try scene.cursorAfter(&harness, &.{.{ .pointer_move = .{ .pointer = support.touch(1, .{ over_button, 10 }) } }}));
+}
+
 test "environment events change only the settings they name, and the change lasts" {
     var harness: Harness = .{};
     try harness.init();

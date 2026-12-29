@@ -93,6 +93,25 @@ fn up(pointer: zui.Pointer) zui.Event {
 
 const finger = support.touch;
 
+test "a card lifted by the application closes the hand, though it came under the press after it" {
+    var harness: Harness = .{};
+    try harness.init();
+    defer harness.deinit();
+    const card = cardId(1);
+
+    var arrived = false;
+    var cursor: zui.Cursor = .default;
+    for ([_][]const zui.Event{ &.{}, &.{down(support.mouse(.{ 10, 10 }))}, &.{}, &.{}, &.{move(support.mouse(.{ 500, 10 }))} }, 0..) |events, frame_index| {
+        const ui = harness.beginEvents(events);
+        const lifts = frame_index == 3;
+        if (lifts) ui.startDrag(card, Card{ .number = 1 });
+        if (arrived) ui.box(.{ .id = card, .interactive = true, .cursor = .grab, .layout = fixedLayout(200, 60) });
+        cursor = (try harness.end()).requests().cursor;
+        if (frame_index >= 3) try testing.expectEqual(zui.Cursor.grabbing, cursor);
+        if (frame_index == 1) arrived = true;
+    }
+}
+
 test "a card dragged sideways out of a list that scrolls by touch drops on the other list" {
     var harness: Harness = .{};
     try harness.init();

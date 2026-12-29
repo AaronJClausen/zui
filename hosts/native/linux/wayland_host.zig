@@ -1806,3 +1806,7 @@ pub const WaylandHost = struct {
         }.repeatInfo,
     };
 };
+
+test "the open and closed hands are different shapes of the cursor shape protocol" {
+    try std.testing.expect(WaylandHost.cursorShape(.grab) != WaylandHost.cursorShape(.grabbing));
+}

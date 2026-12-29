@@ -175,6 +175,7 @@ pub const SC_MINIMIZE = 0xF020;
 pub const SC_MAXIMIZE = 0xF030;
 pub const SC_CLOSE = 0xF060;
 pub const SC_RESTORE = 0xF120;
+pub const SM_CXCURSOR = 13;
 pub const SM_CYSIZEFRAME = 33;
 pub const SM_CXDOUBLECLK = 36;
 pub const SM_CXDRAG = 68;
@@ -498,6 +499,8 @@ pub extern "user32" fn SetWindowLongPtrW(hwnd: HWND, index: c_int, value: isize)
 pub extern "user32" fn GetWindowLongPtrW(hwnd: HWND, index: c_int) callconv(.winapi) isize;
 pub extern "user32" fn LoadCursorW(instance: ?HINSTANCE, name: usize) callconv(.winapi) ?HCURSOR;
 pub extern "user32" fn LoadIconW(instance: ?HINSTANCE, name: usize) callconv(.winapi) ?HICON;
+pub extern "user32" fn CreateCursor(instance: ?HINSTANCE, hotspot_x: c_int, hotspot_y: c_int, width: c_int, height: c_int, and_mask: *const anyopaque, xor_mask: *const anyopaque) callconv(.winapi) ?HCURSOR;
+pub extern "user32" fn DestroyCursor(cursor: HCURSOR) callconv(.winapi) BOOL;
 pub extern "user32" fn SetCursor(cursor: ?HCURSOR) callconv(.winapi) ?HCURSOR;
 pub extern "user32" fn TrackMouseEvent(track: *TRACKMOUSEEVENT) callconv(.winapi) BOOL;
 pub extern "user32" fn SetCapture(hwnd: HWND) callconv(.winapi) ?HWND;

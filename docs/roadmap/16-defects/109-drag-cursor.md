@@ -45,10 +45,10 @@ cannot yet say they refuse.
 
 **Done when.**
 
-- [ ] a core test presses a `grab` element, drags it over one with its
+- [x] a core test presses a `grab` element, drags it over one with its
   own cursor and over nothing, and finds `grabbing` until the release
-- [ ] the same for a slider and a divider with their own shapes
-- [ ] each host's test finds the two hands distinct
+- [x] the same for a slider and a divider with their own shapes
+- [x] each host's test finds the two hands distinct
 - [ ] the owner drags the map, a card and a node past their edges and
   past the window's
 
@@ -56,4 +56,45 @@ cannot yet say they refuse.
 
 **Spec.** §7.3, §11.4, §11.5.
 
-**Status.** Not started.
+**Status.** Built; the owner's look remains.
+
+- **What holds.** A contact remembers its press as a `Grip`
+  (`core/src/interaction.zig`): the hit regions the press went through,
+  innermost first, and the cursor each has declared since. The held
+  cursor is looked up in it from the holder outwards, so it needs no
+  element to be declared still, and it is right when the holder changes
+  during the press, as from a marker to the map that pans. It is fixed
+  in size, one entry per level of `max_depth`.
+- **Choices.** The hand closes at the press, and stays closed over any
+  target. The cursor follows a change its holder declares, so the
+  harbour map's cross still shows once a lasso begins. A long press goes
+  on holding what it pressed until the release; Escape lets go of a
+  press, though not of a drag or a pan under way. A held element with no
+  cursor around it shows the default one. Any button holds, not only the
+  primary. An element that came under the press after it, and is then
+  dragged or panned, starts the grip anew.
+- **Call sites.** Schedule's cards and Inspections' photos declare
+  `grab` alone. The other draggables were gone over and keep theirs: the
+  map, the Handbook's pad and the node graph `grab`, the minimap `move`,
+  dividers and column edges their resize arrows, sliders and the
+  timeline `pointer`. The samples drag nothing.
+- **Hosts.** The shapes moved to `hosts/native/shared/cursor_shapes.zig`
+  with an open and a closed hand of zui's own. Windows makes a cursor of
+  each with `CreateCursor`, once for the host, at the system's cursor
+  size for its DPI when it starts, and shows its old substitutes if that
+  fails.
+- **Tests.** Core: the drag over another element, over nothing and out
+  of the window; a slider and a divider; the element no longer declared;
+  the nearest cursor around it and a change of it; a pan's owner and a
+  recognizer; another button after a pan; a press on nothing and Escape;
+  touch; a card that came under the press later. Hosts: the hands differ
+  in the shapes, in the Wayland protocol's numbers, in X11's two sets of
+  names, and as Windows' cursors; the masks Windows is given hold the
+  shapes' pixels from 32 to 128 pixels a side.
+- **Measured.** `counts` against `6f429546`: two instructions more in
+  `endFrame` where nothing is pressed, at most +0.26% (762 to 764 in an
+  almost empty frame) and +0.01% or less elsewhere; `declare` within
+  0.01%, and with a press -1.20% and -1.10%.
+- **Remains.** The owner's drags, and the test of Windows' own cursors
+  (`hosts/native/windows/conformance.zig`), which compiles here and runs
+  only on Windows.

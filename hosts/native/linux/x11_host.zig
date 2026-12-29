@@ -1370,6 +1370,13 @@ pub const X11Host = struct {
     }
 };
 
+test "the open and closed hands have different names, in cursor themes and in the X cursor font" {
+    const open = X11Host.cursorNames(.grab);
+    const closed = X11Host.cursorNames(.grabbing);
+    try std.testing.expect(!std.mem.eql(u8, std.mem.span(open.css), std.mem.span(closed.css)));
+    try std.testing.expect(!std.mem.eql(u8, std.mem.span(open.x_cursor_font), std.mem.span(closed.x_cursor_font)));
+}
+
 test "Xft.dpi gives the scale, 96 dots an inch being 1, and nothing gives none" {
     try std.testing.expectEqual(@as(?f32, 1), X11Host.scaleFromResources("Xft.dpi:\t96\n"));
     try std.testing.expectEqual(@as(?f32, 1.5), X11Host.scaleFromResources("Xcursor.size:\t24\nXft.dpi:\t144\nXft.antialias:\t1\n"));

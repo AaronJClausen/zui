@@ -1166,7 +1166,7 @@ frame, so they replay and relay like commands:
 
 ```zig
 pub const HostRequests = struct {
-    cursor: Cursor = .default,                 // of the hot element
+    cursor: Cursor = .default,                 // of what the pointer holds, or else is over
     text_input: ?TextInputSession = null,      // the focused editable's session (§7.4); null hides the host's text input
     window: WindowRequests = .{},              // title, application id, icon, size limits and one operation
     pointer_lock: PointerLock = .none,         // none, locked or confined
@@ -1235,6 +1235,16 @@ pub const RecordedServiceCall = struct {
   inside a draggable panel shows the button's. Only interactive elements
   are hit-tested, so a cursor elsewhere has no effect. Touch never
   hovers and never sets one. `none` hides it.
+- **A held pointer keeps the cursor of what it holds**, wherever it
+  goes: while a button is down, the element holding it is a drag's
+  source, else the pan's owner, else a recognizer that claimed it, else
+  what was pressed. Its cursor is its own, else that of the nearest
+  region around it, as at the press, that has one, else `default`. It
+  follows a change while the element is declared, stays when it no
+  longer is, and ends with the release. Meanwhile `grab` is shown as
+  `grabbing`, from the press on and over any target, so an element that
+  can be dragged asks only for `grab`. A press on nothing, or one Escape
+  cancelled, holds nothing, and the cursor follows the hover.
 - **Text input** is the text-input session of §7.4. A frame without one
   tells the host to hide its text input and its on-screen keyboard.
 - **State, and what happens once.** The cursor, the session, the
@@ -2991,19 +3001,20 @@ stays with what it pressed, unless the container declares `pan` itself.
   innermost region under its press that accepts that motion component
   and still has room to move that way. That rule is also scroll
   chaining. The region that takes it keeps it until it lifts, and takes
-  the other axis too if it pans on both. Any other element it pressed
-  loses the press, so it is neither `pressed` nor clicked. The motion is
-  reported by `manipulation`, from where the pointer pressed, and a
-  scroll container scrolls by it itself. The wheel goes to the innermost
-  region that scrolls with room on its axis, or pans on it, likewise.
-  With two pointers, scale and rotation go to the innermost region that
-  accepts zoom: a pointer pressed while another is down, both inside
-  such a region, makes the pair zoom it, taking both from what they
-  pressed or panned, so a pinch that starts on a list inside a map zooms
-  the map. `scale`, `rotation` (clockwise) and the centroid's
-  `translation` are summed over the frame, and `pivot` is where the
-  centroid ended. When one lifts, the other pans the region if it pans.
-  A release nothing claimed is a tap.
+  the other axis too if it pans on both, and the cursor is its own
+  meanwhile (§7.3). Any other element it pressed loses the press, so it
+  is neither `pressed` nor clicked. The motion is reported by
+  `manipulation`, from where the pointer pressed, and a scroll container
+  scrolls by it itself. The wheel goes to the innermost region that
+  scrolls with room on its axis, or pans on it, likewise. With two
+  pointers, scale and rotation go to the innermost region that accepts
+  zoom: a pointer pressed while another is down, both inside such a
+  region, makes the pair zoom it, taking both from what they pressed or
+  panned, so a pinch that starts on a list inside a map zooms the map.
+  `scale`, `rotation` (clockwise) and the centroid's `translation` are
+  summed over the frame, and `pivot` is where the centroid ended. When
+  one lifts, the other pans the region if it pans. A release nothing
+  claimed is a tap.
 - **Delays are opt-in and local.** Only an element with `double_tap`
   delays its single tap until the double-tap window passes
   (`Environment.double_click_seconds`, 0.3 s unless the system says
@@ -3060,7 +3071,9 @@ wheel, drags on both axes. A region inside the source that pans on the
 axis is nearer and takes it first. The source stays where it is laid out
 and is neither scrolled nor clicked; `dragging` reports the pointer, and
 the application draws what follows it, as a floating element with
-`capture = false`.
+`capture = false`. The cursor stays the source's until the release
+(§7.3), so a source declares `.cursor = .grab` and the hand closes by
+itself.
 
 `startDrag` gives the drag its payload, called once `dragging` reports
 it. Called while a pointer's press on the source is still down but

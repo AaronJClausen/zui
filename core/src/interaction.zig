@@ -1,7 +1,9 @@
 const std = @import("std");
 const style = @import("style.zig");
 const input = @import("input.zig");
-const Instant = @import("record.zig").Instant;
+const record = @import("record.zig");
+const Instant = record.Instant;
+const Cursor = record.Cursor;
 const semantics = @import("semantics.zig");
 const paths = @import("paths.zig");
 
@@ -578,6 +580,55 @@ pub const PointerGesture = struct {
     }
 };
 
+/// The hit regions a press went through, innermost first, and the cursor
+/// each has declared since, so a held pointer keeps its cursor when it
+/// leaves them or they stop being declared.
+pub fn Grip(comptime max_chain: usize) type {
+    return struct {
+        const Self = @This();
+
+        chain: [max_chain]u64 = undefined,
+        cursors: [max_chain]?Cursor = undefined,
+        count: u16 = 0,
+        /// The element pressed, or 0.
+        pressed: u64 = 0,
+
+        pub fn append(self: *Self, hash: u64) void {
+            if (self.count == max_chain) return;
+            self.chain[self.count] = hash;
+            self.cursors[self.count] = null;
+            self.count += 1;
+        }
+
+        /// An element that took the pointer may have come under its press
+        /// since, when the layout moved.
+        pub fn include(self: *Self, hash: u64) void {
+            if (self.positionOf(hash) != null) return;
+            self.count = 0;
+            self.append(hash);
+        }
+
+        pub fn keepCursor(self: *Self, hash: u64, cursor: Cursor) void {
+            self.cursors[self.positionOf(hash) orelse return] = cursor;
+        }
+
+        /// The element's own, or else that of the nearest region around it
+        /// that has one, an open hand closed.
+        pub fn cursorOf(self: *const Self, hash: u64) Cursor {
+            const start = self.positionOf(hash) orelse return .default;
+            for (self.cursors[start..self.count]) |declared| {
+                const cursor = declared orelse continue;
+                return if (cursor == .grab) .grabbing else cursor;
+            }
+            return .default;
+        }
+
+        fn positionOf(self: *const Self, hash: u64) ?usize {
+            return std.mem.indexOfScalar(u64, self.chain[0..self.count], hash);
+        }
+    };
+}
+
 /// A pointer table slot: a contact touching or hovering over the surface.
 pub fn Contact(comptime max_chain: usize, comptime has_gestures: bool) type {
     return struct {
@@ -613,10 +664,11 @@ pub fn Contact(comptime max_chain: usize, comptime has_gestures: bool) type {
         /// Escape cancelled its primary press, so its release neither
         /// clicks nor hides the focus.
         press_cancelled: bool,
+        grip: Grip(max_chain),
         gesture: if (has_gestures) PointerGesture else void,
 
         pub fn init(pointer: input.Pointer) Self {
-            return .{ .pointer = pointer, .buttons = .initEmpty(), .press_target = 0, .press_order = 0, .hover_stale = false, .hover_chain = undefined, .hover_count = 0, .lifted = false, .secondary_target = 0, .press_modifiers = .{}, .auxiliary_target = 0, .auxiliary_button = .secondary, .auxiliary_modifiers = .{}, .press_cancelled = false, .gesture = if (has_gestures) .pressedAt(pointer) else {} };
+            return .{ .pointer = pointer, .buttons = .initEmpty(), .press_target = 0, .press_order = 0, .hover_stale = false, .hover_chain = undefined, .hover_count = 0, .lifted = false, .secondary_target = 0, .press_modifiers = .{}, .auxiliary_target = 0, .auxiliary_button = .secondary, .auxiliary_modifiers = .{}, .press_cancelled = false, .grip = .{}, .gesture = if (has_gestures) .pressedAt(pointer) else {} };
         }
 
         /// The element any of its buttons pressed, or 0.
@@ -626,6 +678,24 @@ pub fn Contact(comptime max_chain: usize, comptime has_gestures: bool) type {
 
         pub fn hovers(self: *const Self) bool {
             return self.pointer.kind != .touch;
+        }
+
+        /// The cursor of what a pressed pointer holds, or null when it
+        /// holds nothing.
+        pub fn heldCursor(self: *const Self) ?Cursor {
+            if (self.buttons.count() == 0) return null;
+            const held_element = self.heldElement();
+            return if (held_element == 0) null else self.grip.cursorOf(held_element);
+        }
+
+        fn heldElement(self: *const Self) u64 {
+            if (has_gestures and self.buttons.contains(.primary)) {
+                const gesture = &self.gesture;
+                if (gesture.drag_source != 0) return gesture.drag_source;
+                if (gesture.pan_owner != 0) return gesture.pan_owner;
+                if (gesture.recognizer != 0 and gesture.recognition == .claimed) return gesture.recognizer;
+            }
+            return if (self.press_cancelled) 0 else self.grip.pressed;
         }
 
         pub fn isHovering(self: *const Self, hash: u64) bool {
@@ -754,6 +824,9 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         /// A recognizer claimed or declined a pointer since the last
         /// `beginFrame`, which applies it.
         decisions_pending: bool,
+        /// A mouse or pen pressed something and no frame has since ended with
+        /// every button up.
+        cursor_may_be_held: bool,
         /// Elements moving on after a fling, each with `Momentum` in the
         /// state table.
         coasting: [max_coasting]u64,
@@ -799,6 +872,7 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
             self.timers_armed = false;
             self.coasting_count = 0;
             self.decisions_pending = false;
+            self.cursor_may_be_held = false;
             self.drags_active = false;
             self.focus = 0;
             self.pending_focus = null;
@@ -966,7 +1040,7 @@ pub fn State(comptime max_contacts: u8, comptime max_chain: usize, comptime max_
         }
 
         /// The mouse or a pen over the surface, whose hover the cursor follows.
-        pub fn hoveringContact(self: *const Self) ?*const Slot {
+        pub fn hoveringContact(self: *Self) ?*Slot {
             for (&self.contacts) |*slot| {
                 if (slot.*) |*contact| if (contact.hovers()) return contact;
             }
