@@ -47,11 +47,7 @@ fn dropLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []
 
 /// Makes `std.heap.page_allocator` the allocator `setup` returns, so nothing
 /// else grows the memory.
-pub const os = struct {
-    pub const heap = struct {
-        pub const page_allocator = shared_memory.never_freeing_allocator;
-    };
-};
+pub const os = shared_memory.os;
 
 comptime {
     if (builtin.cpu.arch.isWasm() and !builtin.single_threaded) _ = &exports;

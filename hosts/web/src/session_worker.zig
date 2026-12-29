@@ -4,6 +4,7 @@ const SteppedIo = @import("stepped_io.zig").SteppedIo;
 const shared_memory = @import("shared_memory.zig");
 
 pub const std_options: std.Options = .{ .logFn = dropLog };
+pub const os = shared_memory.os;
 
 fn dropLog(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []const u8, _: anytype) void {}
 
