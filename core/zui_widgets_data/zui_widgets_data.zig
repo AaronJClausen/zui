@@ -2430,12 +2430,13 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             } else state.pending_digit_plus_one = 0;
 
             const field = self.widgets.style(ui, .time_field, .idle);
+            const bed = @TypeOf(self.widgets).ColumnBed.within(field);
             ui.open(.{ .id = id, .semantics = .{ .role = .group, .label = options.label }, .layout = .{ .child_gap = field.gap, .child_alignment = .{ .y = .center } } });
             ui.open(.{
-                .decoration = .{ .background = field.background, .border = field.border, .corner_radius = field.corner_radius, .corner_shape = field.corner_shape },
-                .layout = .{ .padding = .{ .left = field.padding.left, .right = field.padding.right }, .child_gap = field.gap, .child_alignment = .{ .y = .center } },
+                .decoration = .{ .background = field.background, .border = field.border, .corner_radius = bed.corner_radius, .corner_shape = bed.corner_shape },
+                .layout = .{ .padding = field.padding, .child_gap = field.gap, .child_alignment = .{ .y = .center } },
             });
-            const column_options: @TypeOf(self.widgets).SlidingColumnOptions = .{ .treatment = .drum };
+            const column_options: @TypeOf(self.widgets).SlidingColumnOptions = .{ .treatment = .drum, .bed = bed };
             var hour_row: usize = if (twelve_hour) time.hour % 12 else time.hour;
             var hour_options = column_options;
             hour_options.label = "Hours";
@@ -2544,6 +2545,10 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
                 if (cursor_top + row_height > offset + view_height) ui.setScrollOffset(list_id, .{ 0, cursor_top + row_height - view_height });
             }
             const visible = zui_widgets.visibleRows(count, offset, view_height, row_height);
+            const panel = self.widgets.style(ui, .dropdown_popup, .idle);
+            var panel_decoration = decorationOf(Ui, panel, false);
+            panel_decoration.background = panel.backgroundOverBackdrop();
+            ui.open(.{ .id = list_id.child("panel"), .decoration = panel_decoration, .layout = .{ .padding = panel.padding } });
             ui.open(.{
                 .id = list_id,
                 .focusable = true,
@@ -2579,6 +2584,7 @@ pub fn Data(comptime UiType: type, comptime Skin: type) type {
             visible.spaceAfter(ui);
             ui.close();
             self.widgets.scrollbar(ui, list_id, times_id, .y, .{});
+            ui.close();
             ui.close();
             return chosen;
         }

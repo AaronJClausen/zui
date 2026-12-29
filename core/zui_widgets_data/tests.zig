@@ -4110,3 +4110,159 @@ test "the pickers and a toolbar's overflow open in their first frame where they 
         };
     }
 }
+
+const NestingSlidingUi = zui.Context(.{ .limits = limits, .Text = Text, .features = .{ .semantics = true, .gestures = true, .nested_corners = true } });
+
+fn TimeFieldIn(comptime ContextType: type) type {
+    const Skinned = zui_widgets.Widgets(ContextType, zui_widgets.DesignSkin(ContextType));
+    return struct {
+        time: Time = .{ .hour = 9, .minute = 45 },
+        picker: @TypeOf(zui_widgets_data.of(@as(Skinned, undefined))),
+        mode: zui_widgets_data.TimeEntry,
+        hour_cycle: zui_widgets_data.HourCycle = .h24,
+
+        fn init(resolved: *const zui.design.Tokens(ContextType, void), mode: zui_widgets_data.TimeEntry, hour_cycle: zui_widgets_data.HourCycle) @This() {
+            const skinned: Skinned = .{ .skin = .{ .tokens = resolved } };
+            return .{ .picker = zui_widgets_data.of(skinned), .mode = mode, .hour_cycle = hour_cycle };
+        }
+
+        fn declare(app: *@This(), ui: *ContextType) void {
+            ui.open(.{ .layout = .{ .sizing = .grow_both, .child_alignment = .{ .x = .center, .y = .center } } });
+            _ = app.picker.timePicker(ui, time_picker_id, &app.time, .{ .label = "Departs at", .mode = app.mode, .hour_cycle = app.hour_cycle, .day_periods = .{ "am", "pm" } });
+            ui.close();
+        }
+
+        /// The field the columns lie in: the first element the picker holds.
+        fn fieldOf(frame: *const ContextType.Frame) !ContextType.Index {
+            var children = frame.children(frame.lookup(time_picker_id.hash) orelse return error.NotDeclared);
+            return children.next() orelse error.NoField;
+        }
+    };
+}
+
+fn rectangleOver(frame: anytype, bounds: zui.Rect) ?@TypeOf(frame.commands()[0].payload.rectangle) {
+    for (frame.commands()) |command| {
+        if (command.payload == .rectangle and std.meta.eql(command.bounds, bounds)) return command.payload.rectangle;
+    }
+    return null;
+}
+
+test "the rows of a time picker's columns are veiled in the surface of their field, in every scheme" {
+    for (std.enums.values(zui_design.Scheme)) |scheme| for ([_]zui_widgets_data.HourCycle{ .h24, .h12 }) |hour_cycle| {
+        errdefer std.debug.print("{t}, {t}\n", .{ scheme, hour_cycle });
+        const Field = TimeFieldIn(SlidingUi);
+        var fixture: FixtureOf(SlidingUi) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var resolved: zui.design.Tokens(SlidingUi, void) = .{};
+        _ = zui_design.resolve(zui_design.default, .{ .theme = scheme.side(), .contrast = if (scheme.environmentContrast() == .high) 1 else 0 }, &resolved);
+        var app: Field = .init(&resolved, .columns, hour_cycle);
+        _ = try fixture.driver.frame(&app, Field.declare, &.{});
+        const frame = try fixture.driver.frame(&app, Field.declare, &.{});
+        const field = frame.inspect(try Field.fieldOf(frame)).rect;
+        const surface = rectangleOver(frame, field).?.color;
+        const column = time_picker_id.child("hour");
+        var veils: usize = 0;
+        for ([_]usize{ 7, 8, 10, 11 }) |index| {
+            const row = frame.rectOf(column.indexedChild("option", index)).?;
+            const veil = rectangleOver(frame, row) orelse return error.NoVeil;
+            try testing.expectEqual(surface.r, veil.color.r);
+            try testing.expectEqual(surface.g, veil.color.g);
+            try testing.expectEqual(surface.b, veil.color.b);
+            veils += 1;
+        }
+        try testing.expectEqual(4, veils);
+    };
+}
+
+fn expectNoChildAcrossFieldCorner(comptime ContextType: type) !void {
+    const Field = TimeFieldIn(ContextType);
+    var fixture: FixtureOf(ContextType) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var resolved: zui.design.Tokens(ContextType, void) = .{};
+    for (std.enums.values(zui.design.CornerSize)) |size| for (std.enums.values(zui.CornerShape)) |shape| for (std.enums.values(zui.design.Spacing)) |spacing| for ([_]f32{ 1, 2 }) |text_scale| {
+        errdefer std.debug.print("{t} corners, {t}, {t} spacing, text scale {d}\n", .{ size, shape, spacing, text_scale });
+        var factors = zui_design.default.factors;
+        factors.corner_radius = size;
+        factors.corner_shape = shape;
+        factors.spacing = spacing;
+        _ = zui_design.resolve(zui_design.default, .{ .factors = factors, .text_scale = text_scale }, &resolved);
+        for ([_]zui_widgets_data.TimeEntry{ .columns, .typed }) |mode| {
+            var app: Field = .init(&resolved, mode, .h12);
+            _ = try fixture.driver.frame(&app, Field.declare, &.{});
+            var frame = try fixture.driver.frame(&app, Field.declare, &.{});
+            if (mode == .typed) {
+                _ = try fixture.driver.click(&app, Field.declare, time_picker_id.child("open"));
+                frame = try fixture.driver.frame(&app, Field.declare, &.{});
+                try testing.expect(frame.rectOf(time_picker_id.child("times")) != null);
+            }
+            try testing.expectEqual(null, zui_testing.frame_queries.childAcrossCorner(frame, 0, resolved.space(.xs)));
+            if (mode == .typed) {
+                _ = try fixture.driver.pressKeys(&app, Field.declare, &.{.escape});
+                _ = try fixture.driver.frame(&app, Field.declare, &.{});
+            }
+            if (mode == .columns) {
+                const field = try Field.fieldOf(frame);
+                const rect = frame.inspect(field).rect;
+                const room = frame.layoutOf(field).padding;
+                try testing.expectApproxEqAbs(resolved.space(.s), room.left, 0.01);
+                try testing.expectApproxEqAbs(resolved.space(.xs), room.top, 0.01);
+                const hour = frame.rectOf(time_picker_id.child("hour")).?;
+                try testing.expectApproxEqAbs(room.left, hour.x - rect.x, 0.01);
+                try testing.expectApproxEqAbs(room.top, hour.y - rect.y, 0.01);
+                try testing.expectApproxEqAbs(room.bottom, rect.y + rect.height - hour.y - hour.height, 0.01);
+            }
+        }
+    };
+}
+
+test "no child crosses the corner of a time picker's field or of its list of times, at every corner size and shape, spacing and text scale" {
+    try expectNoChildAcrossFieldCorner(SlidingUi);
+    try expectNoChildAcrossFieldCorner(NestingSlidingUi);
+}
+
+test "a time picker's columns keep their field's corners concentric, and its list of times lies in a panel with a dropdown list's surface, border and room" {
+    const Field = TimeFieldIn(NestingSlidingUi);
+    var fixture: FixtureOf(NestingSlidingUi) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var resolved: zui.design.Tokens(NestingSlidingUi, void) = .{};
+    for (std.enums.values(zui.design.CornerSize)) |size| for (std.enums.values(zui.CornerShape)) |shape| {
+        errdefer std.debug.print("{t} corners, {t}\n", .{ size, shape });
+        var factors = zui_design.default.factors;
+        factors.corner_radius = size;
+        factors.corner_shape = shape;
+        _ = zui_design.resolve(zui_design.default, .{ .factors = factors }, &resolved);
+        var columns: Field = .init(&resolved, .columns, .h24);
+        _ = try fixture.driver.frame(&columns, Field.declare, &.{});
+        var frame = try fixture.driver.frame(&columns, Field.declare, &.{});
+        const field = try Field.fieldOf(frame);
+        const hour = frame.lookup(time_picker_id.child("hour").hash).?;
+        const outer = frame.drawnCornerRadius(field).top_left;
+        const inner = frame.drawnCornerRadius(hour).top_left;
+        const room = frame.layoutOf(field).padding;
+        if (inner > 0) try testing.expectApproxEqAbs(outer, inner + @max(room.left, room.top) * shape.radiusPerGap(), 0.5);
+        try testing.expect(outer >= inner);
+
+        var typed: Field = .init(&resolved, .typed, .h24);
+        _ = try fixture.driver.frame(&typed, Field.declare, &.{});
+        _ = try fixture.driver.click(&typed, Field.declare, time_picker_id.child("open"));
+        frame = try fixture.driver.frame(&typed, Field.declare, &.{});
+        const list = time_picker_id.child("times");
+        const panel_id = list.child("panel");
+        const panel = frame.rectOf(panel_id).?;
+        const view = frame.rectOf(list).?;
+        const popup = typed.picker.widgets.style(&fixture.ui, .dropdown_popup, .idle);
+        try testing.expectApproxEqAbs(popup.padding.left, view.x - panel.x, 0.01);
+        try testing.expectApproxEqAbs(popup.padding.top, view.y - panel.y, 0.01);
+        try testing.expectApproxEqAbs(popup.padding.right, panel.x + panel.width - view.x - view.width, 0.01);
+        try testing.expectApproxEqAbs(popup.padding.bottom, panel.y + panel.height - view.y - view.height, 0.01);
+        const surface = rectangleOver(frame, panel).?;
+        try testing.expectEqual(popup.background.?, surface.color);
+        const selected = frame.rectOf(list.indexedChild("time", 39)).?;
+        try testing.expect(selected.x >= panel.x + popup.padding.left - 0.01 and selected.y >= panel.y + popup.padding.top - 0.01);
+        try testing.expect(selected.x + selected.width <= panel.x + panel.width - popup.padding.right + 0.01);
+        _ = try fixture.driver.pressKeys(&typed, Field.declare, &.{.escape});
+    };
+}

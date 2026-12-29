@@ -3513,3 +3513,114 @@ test "a window dropdown's and a sliding column's treatment is the drum unless on
     try testing.expectEqual(.drum, (Widgets.SlidingColumnOptions{}).treatment);
     try testing.expectEqual(.drum, (Widgets.DropdownEnumOptions(Seat){}).treatment);
 }
+
+fn preferencesIn(scheme: zui_design.Scheme) zui_design.Preferences {
+    return .{ .theme = scheme.side(), .contrast = if (scheme.environmentContrast() == .high) 1 else 0 };
+}
+
+const SchemedWindow = struct {
+    widgets: Widgets,
+    choice: usize = 2,
+
+    fn declare(app: *SchemedWindow, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both, .child_alignment = .{ .x = .center, .y = .center } } });
+        defer ui.close();
+        _ = app.widgets.dropdown(ui, Windowed.id, &app.choice, &Windowed.labels, .{ .label = "Repeat", .style = .window, .treatment = .drum });
+    }
+};
+
+test "a window dropdown's veils are its popup's surface over square corners, in every scheme" {
+    for (std.enums.values(zui_design.Scheme)) |scheme| {
+        errdefer std.debug.print("{t}\n", .{scheme});
+        var fixture: Fixture(Ui) = .{};
+        try fixture.init();
+        defer fixture.deinit();
+        var resolved: zui.design.Tokens(Ui, void) = .{};
+        _ = zui_design.resolve(zui_design.default, preferencesIn(scheme), &resolved);
+        var app: SchemedWindow = .{ .widgets = .{ .skin = .{ .tokens = &resolved } } };
+        _ = try fixture.driver.frame(&app, SchemedWindow.declare, &.{});
+        _ = try fixture.driver.frame(&app, SchemedWindow.declare, &.{});
+        _ = try fixture.driver.click(&app, SchemedWindow.declare, Windowed.id);
+        const frame = try fixture.driver.frame(&app, SchemedWindow.declare, &.{});
+        const popup = rectangleOf(frame, Windowed.id.child("popup")).?;
+        var veils: usize = 0;
+        for ([_]usize{ 0, 1, 3, 4 }) |index| {
+            const row = frame.rectOf(Windowed.row(index)).?;
+            for (frame.commands()) |command| {
+                if (command.payload != .rectangle or !std.meta.eql(command.bounds, row)) continue;
+                const veil = command.payload.rectangle;
+                try testing.expectEqual(popup.color.r, veil.color.r);
+                try testing.expectEqual(popup.color.g, veil.color.g);
+                try testing.expectEqual(popup.color.b, veil.color.b);
+                try testing.expectEqual(zui.CornerRadius.zero, veil.corner_radius);
+                veils += 1;
+            }
+        }
+        try testing.expectEqual(4, veils);
+    }
+}
+
+const Bedded = struct {
+    const bed_id: zui.Id = .of("bed");
+    const column_id: zui.Id = .of("bedded");
+    widgets: Widgets,
+    surface: zui.Color,
+    radius: f32,
+    shape: zui.CornerShape,
+    inset: [2]f32,
+    index: usize = 2,
+
+    fn declare(app: *Bedded, ui: *Ui) void {
+        ui.open(.{ .layout = .{ .sizing = .grow_both, .child_alignment = .{ .x = .center, .y = .center } } });
+        defer ui.close();
+        ui.open(.{
+            .id = bed_id,
+            .decoration = .{ .background = app.surface, .corner_radius = .all(app.radius), .corner_shape = app.shape },
+            .layout = .{ .padding = .{ .left = app.inset[0], .right = app.inset[0], .top = app.inset[1], .bottom = app.inset[1] } },
+        });
+        defer ui.close();
+        _ = app.widgets.slidingColumn(ui, column_id, &app.index, &Windowed.labels, .{
+            .label = "Repeat",
+            .treatment = .drum,
+            .bed = .{ .surface = app.surface, .corner_radius = .all(app.radius), .corner_shape = app.shape, .inset = app.inset },
+        });
+    }
+};
+
+test "a column in a bed veils its rows in the bed's surface, with corners the bed's less the room the column keeps from it" {
+    var fixture: Fixture(Ui) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var resolved: zui.design.Tokens(Ui, void) = .{};
+    for (std.enums.values(zui_design.Scheme)) |scheme| {
+        _ = zui_design.resolve(zui_design.default, preferencesIn(scheme), &resolved);
+        const surface = resolved.colors.get(.idle).get(.surface_sunken);
+        for ([_]f32{ 0, 4, 10, 40 }) |radius| for (std.enums.values(zui.CornerShape)) |shape| for ([_][2]f32{ .{ 8, 4 }, .{ 4, 4 }, .{ 6, 12 } }) |inset| {
+            errdefer std.debug.print("{t}, radius {d}, {t}, inset {d},{d}\n", .{ scheme, radius, shape, inset[0], inset[1] });
+            var app: Bedded = .{ .widgets = .{ .skin = .{ .tokens = &resolved } }, .surface = surface, .radius = radius, .shape = shape, .inset = inset };
+            _ = try fixture.driver.frame(&app, Bedded.declare, &.{});
+            const frame = try fixture.driver.frame(&app, Bedded.declare, &.{});
+            const bed = frame.rectOf(Bedded.bed_id).?;
+            const column = frame.rectOf(Bedded.column_id).?;
+            try testing.expectApproxEqAbs(inset[0], column.x - bed.x, 0.01);
+            try testing.expectApproxEqAbs(inset[1], column.y - bed.y, 0.01);
+            const expected = @max(radius - @max(inset[0], inset[1]) * shape.radiusPerGap(), 0);
+            var veils: usize = 0;
+            for ([_]usize{ 0, 1, 3, 4 }) |index| {
+                const row = frame.rectOf(Bedded.column_id.indexedChild("option", index)).?;
+                for (frame.commands()) |command| {
+                    if (command.payload != .rectangle or !std.meta.eql(command.bounds, row)) continue;
+                    const veil = command.payload.rectangle;
+                    try testing.expectEqual(surface.r, veil.color.r);
+                    try testing.expectEqual(surface.g, veil.color.g);
+                    try testing.expectEqual(surface.b, veil.color.b);
+                    const drawn = shape.radiusIn(.all(expected), row);
+                    try testing.expectApproxEqAbs(drawn.top_left, veil.corner_radius.top_left, 0.01);
+                    try testing.expectApproxEqAbs(drawn.bottom_right, veil.corner_radius.bottom_right, 0.01);
+                    veils += 1;
+                }
+            }
+            try testing.expectEqual(4, veils);
+        };
+    }
+}

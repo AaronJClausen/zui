@@ -19,7 +19,6 @@ const centered_in_a_height = [_]Part{
     .segment_selected,         .search_field,             .chip,               .chip_selected,          .menu_item,
     .menu_item_danger,         .table_row,                .table_row_selected, .table_row_alternate,    .tree_row,
     .tree_row_selected,        .toolbar,                  .status_bar,         .command_palette_result, .command_palette_result_selected,
-    .time_field,
 };
 
 /// A mark inside a line of text, as tall as the line.

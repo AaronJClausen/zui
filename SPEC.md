@@ -8934,11 +8934,16 @@ fading faster and shrinking where transforms are drawn) or `band` (an
 ease in and out, rows fading only at the window's ends), each timed and
 paced by `dropdown_popup`'s motion, `Tokens.motion.popover_enter`, and
 so landing at once where reduced motion drops its pace. A row fades
-under a veil of the popup's surface rather than in its own color, so the
-contrast audit reads its label as designed; the disclosure's chevron
-turns through `Tokens.motion.disclosure` and is drawn unturned once at
-rest, a pressed button shrinks through `motion.press` and a checkbox's
-mark grows in and out through `motion.check`, each landing at once under
+under a veil of the surface the column lies on, the popup's unless the
+column names a `ColumnBed`, rather than in its own color, so the
+contrast audit reads its label as designed and the veil cannot be seen
+as a block. A bed is the part a column lies in: its surface, its corners
+and the room between them. The column, its lens and its veils then take
+corners concentric with the bed's, each a corner of the bed less that
+room at its 45° point, down to square; the disclosure's chevron turns
+through `Tokens.motion.disclosure` and is drawn unturned once at rest, a
+pressed button shrinks through `motion.press` and a checkbox's mark
+grows in and out through `motion.check`, each landing at once under
 reduced motion. A checkbox, a filter chip, a radio option and a switch
 move both ways by one value from 0 to 1, `motion.check` for the first
 three and the thumb's spring, `motion.toggle`, for the switch: the mark,
@@ -9323,20 +9328,24 @@ numeric role, each a `slider`: Up and Down step it, the minutes by
 `step_minutes`, digits type it, and Left and Right move between them. A
 button beside it opens a list of the day's times `step_minutes` apart,
 the nearest scrolled into view, of which only those in view are
-declared; Up and Down move through it and Enter or a click chooses one.
-Its `mode`, a `TimeEntry`, is `.typed` by default; `.steps` adds a
-`button` either side of each segment, out of the tab order, that steps
-it by an hour or `step_minutes`; `.columns` draws, in place of the field
-and its list, a sliding column (`zui_widgets`'s `slidingColumn`, §19.2)
-each for the hours and for the minutes `step_minutes` apart, and with
-`hour_cycle = .h12` hours 12, 1 to 11 and a column of `day_periods`,
-each a `list_box` whose value is the label at its middle, landing at
-once under reduced motion. Every mode takes typed digits, and Left and
-Right between its segments or columns; a column's Up and Down move it a
-row. In a context with `Config.features.gestures`, the wheel and a
-vertical drag move a segment a step for each of its heights they travel,
-and a column a row for each row, a later time upward. `.typed` and
-`.steps` keep a 24-hour clock.
+declared, in a panel with the surface, border, corners and inner padding
+of a dropdown's list; Up and Down move through it and Enter or a click
+chooses one. Its `mode`, a `TimeEntry`, is `.typed` by default; `.steps`
+adds a `button` either side of each segment, out of the tab order, that
+steps it by an hour or `step_minutes`; `.columns` draws, in place of the
+field and its list, a sliding column (`zui_widgets`'s `slidingColumn`,
+§19.2) each for the hours and for the minutes `step_minutes` apart, and
+with `hour_cycle = .h12` hours 12, 1 to 11 and a column of
+`day_periods`, each a `list_box` whose value is the label at its middle,
+landing at once under reduced motion. The columns lie in a field of the
+sunken surface with no outline at rest, padded on every side by the
+spacing tokens, and its corners are the control's held clear of the
+columns, so no column crosses them at any corner size, shape or spacing.
+Every mode takes typed digits, and Left and Right between its segments
+or columns; a column's Up and Down move it a row. In a context with
+`Config.features.gestures`, the wheel and a vertical drag move a segment
+a step for each of its heights they travel, and a column a row for each
+row, a later time upward. `.typed` and `.steps` keep a 24-hour clock.
 
 The light of a day and the rules of a time zone are plain data and pure
 functions, so a frame may work them out as it declares.

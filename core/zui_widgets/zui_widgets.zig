@@ -3083,7 +3083,7 @@ const Designed = struct {
         .calendar_day_selected = .{ .surface = .accent, .text = .on_accent, .type = .body, .on = .calendar_day_selected, .shape = .indicator, .target = .pointer },
         .calendar_day_in_range = .{ .surface = .accent_container, .text = .on_accent_container, .outline = .outline, .type = .body, .on = .calendar_day_in_range, .target = .pointer },
         .calendar_day_outside = calendarDay(.on_surface_muted, .body),
-        .time_field = .{ .surface = .surface_sunken, .shape = .control, .padding = .{ .x = .s }, .gap = .xs },
+        .time_field = .{ .surface = .surface_sunken, .shape = .control, .padding = .{ .x = .s, .y = .xs }, .gap = .xs },
         .time_segment = .{ .text = .on_surface, .type = .numeric, .on = .time_field, .shape = .control, .padding = .{ .x = .xs }, .target = .pointer },
         .time_separator = .{ .text = .on_surface_muted, .type = .numeric, .on = .time_field },
         .drop_zone = dropZoneOf(.surface, .outline, .on_surface, .drop_zone),
@@ -4822,7 +4822,56 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
             treatment: ColumnTreatment = .drum,
             /// The option drawn in the selected option's look.
             selected: ?usize = null,
+            /// The part the column lies in; null where it lies on a dropdown's popup.
+            bed: ?ColumnBed = null,
         };
+
+        /// A part a sliding column lies in. Rows fade into its surface, and
+        /// the column, its lens and its veils take corners concentric with
+        /// its own.
+        ///
+        /// ```zig
+        /// const field = widgets.style(ui, .time_field, .idle);
+        /// const bed = Widgets.ColumnBed.within(field);
+        /// ui.open(.{ .decoration = .{ .background = bed.surface, .corner_radius = bed.corner_radius, .corner_shape = bed.corner_shape }, .layout = .{ .padding = field.padding } });
+        /// _ = widgets.slidingColumn(ui, .of("hour"), &app.hour, &hour_labels, .{ .label = "Hour", .bed = bed });
+        /// ui.close();
+        /// ```
+        pub const ColumnBed = struct {
+            /// What the faded rows are veiled in.
+            surface: Ui.Color,
+            /// The part's corners, held clear of the column's rectangle.
+            corner_radius: zui.CornerRadius,
+            corner_shape: zui.CornerShape,
+            /// How far the column lies in from the part, across and down.
+            inset: [2]f32,
+
+            /// The bed of a column that fills the padding of `look`: its fill,
+            /// its corners held clear of the column's rectangle, and the room
+            /// between.
+            pub fn within(look: SkinStyle) ColumnBed {
+                const inset: [2]f32 = .{ @max(look.padding.left, look.padding.right), @max(look.padding.top, look.padding.bottom) };
+                return .{
+                    .surface = look.background orelse .transparent,
+                    .corner_radius = look.corner_radius.atMost(look.corner_shape.radiusClearing(inset[0], inset[1])),
+                    .corner_shape = look.corner_shape,
+                    .inset = inset,
+                };
+            }
+        };
+
+        /// Each corner of `bed` less the gap the column keeps from it at the
+        /// corner's 45° point.
+        fn concentricIn(bed: ColumnBed) zui.CornerRadius {
+            const gap = @max(bed.inset[0], bed.inset[1]) * bed.corner_shape.radiusPerGap();
+            const outer = bed.corner_radius;
+            return .{
+                .top_left = @max(outer.top_left - gap, 0),
+                .top_right = @max(outer.top_right - gap, 0),
+                .bottom_left = @max(outer.bottom_left - gap, 0),
+                .bottom_right = @max(outer.bottom_right - gap, 0),
+            };
+        }
 
         const ColumnMotion = struct {
             /// Where the column was drawn: the option at the middle, between
@@ -4922,6 +4971,8 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 width.amount = @max(width.amount, row_look.size[0], widest_label + row_look.padding.total(.x));
             }
             const list = self.style(ui, .dropdown_popup, .idle);
+            const column_radius = if (options.bed) |bed| concentricIn(bed) else list.corner_radius;
+            const column_shape = if (options.bed) |bed| bed.corner_shape else list.corner_shape;
             ui.open(.{
                 .id = id,
                 .focusable = true,
@@ -4929,15 +4980,23 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 .gestures = .{ .pan = .vertical },
                 .clip = .both,
                 .semantics = .{ .role = .list_box, .label = options.label, .value = .{ .text = if (labels.len != 0) labels[middle.*] else "" } },
-                .decoration = .{ .border = if (focusShown(ui, id)) row_look.focus_ring else null, .corner_radius = list.corner_radius, .corner_shape = list.corner_shape },
+                .decoration = .{ .border = if (focusShown(ui, id)) row_look.focus_ring else null, .corner_radius = column_radius, .corner_shape = column_shape },
                 .layout = .{ .sizing = .{ .width = width, .height = .fixed((2 * reach + 1) * row_height) } },
             });
             const lens = self.style(ui, .dropdown_option, .hovered);
+            var lens_decoration = decorationOf(Ui, lens, false);
+            if (options.bed != null) {
+                lens_decoration.corner_radius = column_radius;
+                lens_decoration.corner_shape = column_shape;
+            }
             ui.box(.{
                 .floating = .{ .anchor = .center_left, .attach_point = .center_left, .z = 0, .capture = false, .clip = .target },
-                .decoration = decorationOf(Ui, lens, false),
+                .decoration = lens_decoration,
                 .layout = .{ .sizing = .{ .width = .grow, .height = .fixed(row_height) } },
             });
+            const veil_surface = if (options.bed) |bed| bed.surface else list.background;
+            const veil_radius: zui.CornerRadius = if (options.bed != null) column_radius else .zero;
+            const veil_shape: zui.CornerShape = if (options.bed != null) column_shape else .round;
             const nearest_first = @max(@floor(shown - reach - 1), 0);
             const first: usize = @intFromFloat(nearest_first);
             const beyond: usize = @min(@as(usize, @intFromFloat(@max(@ceil(shown + reach + 1), 0))) + 1, labels.len);
@@ -4963,9 +5022,9 @@ pub fn Widgets(comptime UiType: type, comptime SkinType: type) type {
                 centeredText(ui, labels[index], singleLine(look.text), .vertical);
                 // Laid over the text rather than fading its color, so the
                 // contrast audit reads the label as the design draws it.
-                if (strength < 1) if (list.background) |surface| ui.box(.{
+                if (strength < 1) if (veil_surface) |surface| ui.box(.{
                     .floating = .{ .z = 0, .capture = false, .clip = .target },
-                    .decoration = .{ .background = faded(surface, 1 - strength) },
+                    .decoration = .{ .background = faded(surface, 1 - strength), .corner_radius = veil_radius, .corner_shape = veil_shape },
                     .layout = .{ .sizing = .grow_both },
                 });
                 ui.close();
