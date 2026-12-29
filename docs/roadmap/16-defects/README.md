@@ -89,7 +89,7 @@ slices it then.
 | `16-defects:105-manifests-table` The manifests' table sorts by what it shows, and sits clear of the tree | not started |
 | `16-defects:106-photo-tile-corners` A photo's four corners and its rings are the same on every tile | waiting on the owner's look |
 | `16-defects:107-time-columns-look` The time columns belong to their field | not started |
-| `16-defects:109-drag-cursor` The cursor follows the drag, not what is under it | not started |
+| `16-defects:109-drag-cursor` The cursor follows the drag, not what is under it | waiting on the owner's look, and on a run on Windows |
 | `16-defects:110-steady-field-text` A field's text holds still as the caret moves | waiting on the owner's look |
 | `16-defects:111-system-over-slider` System overrides a slider without moving it | waiting on the owner's look |
 | `16-defects:112-color-picker-clipping` The color picker stays inside itself | not started |

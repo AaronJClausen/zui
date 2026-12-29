@@ -177,7 +177,7 @@ last package has landed.
 | `11-polish:105-photos-fill-row` | `apps/tour/` | `16-defects:106-photo-tile-corners` | waiting on the owner: built; the owner's look at the tour's Inspections at several widths |
 | `16-defects:107-time-columns-look` | `core/zui_widgets/`, `core/zui_widgets_data/` | | |
 | `11-polish:106-banner-placement` | `core/zui_widgets/`, `apps/tour/` | | |
-| `16-defects:109-drag-cursor` | `SPEC.md`, `core/src/`, `core/zui_widgets_views/`, `hosts/native/`, `apps/tour/` | | |
+| `16-defects:109-drag-cursor` | `SPEC.md`, `core/src/`, `core/zui_widgets_views/`, `hosts/native/`, `apps/tour/` | | waiting on the owner: built; the owner drags the map, a card and a node past their edges and the window's; and the hands' own test on Windows, `conformance` in `hosts/native/` |
 | `16-defects:110-steady-field-text` | `core/zui_widgets/` | | waiting on the owner: built; the owner types in the tour's fields |
 | `16-defects:111-system-over-slider` | `SPEC.md`, `core/zui_design/`, `core/zui_appearance/` | | waiting on the owner: built; the owner's look at the tour's Settings |
 | `16-defects:112-color-picker-clipping` | `core/zui_widgets_data/` | | |
