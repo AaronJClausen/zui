@@ -2864,7 +2864,10 @@ list. `.mode = .steps` adds a button either side of each segment that
 steps it, and `.mode = .columns` draws a sliding column each for the
 hours and the minutes, and on a 12-hour clock (`.hour_cycle = .h12`) one
 for the half of the day, which the arrows, a click, the wheel and a drag
-move and which come to rest with the chosen time in their middle. Every
+move and which come to rest with the chosen time in their middle. The
+columns lie in a field of their own, whose surface they fade into and
+whose corners theirs follow; a column of yours does the same in a part
+named by `.bed`, as in `.bed = Widgets.ColumnBed.within(style)`. Every
 mode takes typed digits and the arrows, and in a context with gestures
 the wheel and a drag on its segments or columns. A clock draws an analog
 face with a tick at each of the twelve hours over a band that stands for
