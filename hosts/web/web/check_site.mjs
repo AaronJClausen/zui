@@ -113,7 +113,8 @@ await evaluate(`(() => {
   return true;
 })()`);
 
-const animationSettleMilliseconds = 1_000;
+// A scroll bar begins to fade 1.6 s after its last scroll.
+const animationSettleMilliseconds = 2_500;
 const idleMilliseconds = 2_000;
 // Two seconds can span three of the tour's once-a-second heartbeats.
 const idleFramesMost = 3;
