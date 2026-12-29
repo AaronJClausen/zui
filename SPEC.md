@@ -9171,26 +9171,26 @@ the others leave, and whether it is numeric, in the `numeric` type role
 at its trailing edge, or sortable. Only the rows in view are declared,
 and one either side, each as tall as the skin's `table_row` or its text,
 so a table of a million rows declares as much as one of a hundred; the
-header stays above them as they scroll. A table that asks for
-`alternate_rows` draws every second row on `surface_alternate`. A click
-selects a row; while the table is focused the arrows, Page Up and Down,
-Home and End move the selection, with Ctrl the keyboard's row alone,
-Ctrl+Space adds that row to the selection or takes it away, and Enter
-activates it. A click on a sortable column's title, or Enter or Space on
-it, sorts by it, and a second reverses the order; the application sorts
-the rows. The handle at each column's trailing edge resizes it, dragged
-or with the arrows while focused, down to the column's least width; a
-column's own widths grow with the text scale, and columns wider together
-than the table scroll sideways under their header rather than squeeze.
-Every cell of a column starts and ends where its title does, to the
-device pixel, whatever either holds: a column's width comes from what it
-declares and the table's room, never from its text, and a text longer
-than its column ends in an ellipsis, a number still at the trailing
-edge. A sorted column cuts its title, never the arrow after it, so no
-column is narrower than an ellipsis and that arrow. The table reports
-the `list_box` role, each row an `option`, each sortable title a
-`button` selected while the rows are sorted by it, and each handle a
-`slider`.
+header stays above them as they scroll, on the page's own surface with a
+line beneath it. A table that asks for `alternate_rows` draws every
+second row on `surface_alternate`. A click selects a row; while the
+table is focused the arrows, Page Up and Down, Home and End move the
+selection, with Ctrl the keyboard's row alone, Ctrl+Space adds that row
+to the selection or takes it away, and Enter activates it. A click on a
+sortable column's title, or Enter or Space on it, sorts by it, and a
+second reverses the order; the application sorts the rows. The handle at
+each column's trailing edge resizes it, dragged or with the arrows while
+focused, down to the column's least width; a column's own widths grow
+with the text scale, and columns wider together than the table scroll
+sideways under their header rather than squeeze. Every cell of a column
+starts and ends where its title does, to the device pixel, whatever
+either holds: a column's width comes from what it declares and the
+table's room, never from its text, and a text longer than its column
+ends in an ellipsis, a number still at the trailing edge. A sorted
+column cuts its title, never the arrow after it, so no column is
+narrower than an ellipsis and that arrow. The table reports the
+`list_box` role, each row an `option`, each sortable title a `button`
+selected while the rows are sorted by it, and each handle a `slider`.
 
 A tree's nodes are the application's, reached through its `label`,
 `children` and `key`. Up and Down move the selection through the rows

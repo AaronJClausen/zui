@@ -91,6 +91,45 @@ test "the register lists the port's vessels and the region's, made row by row wi
     }
 }
 
+test "a column of numbers or names sorts the register by the text it shows, and Type and Status keep equal texts together, both ways" {
+    const kit = tests.KitFor(tests.renderers[0]);
+    const parts = Fixture(kit).parts;
+    var fixture: Fixture(kit) = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    for ([_]bool{ false, true }) |descending| for ([_]parts.Column{ .name, .imo, .length, .draft, .kind, .status }) |column| {
+        fixture.page().sort = .{ .column = @intFromEnum(column), .descending = descending };
+        fixture.harness.ui.release(fixture.harness.frame(window));
+        const rows = fixture.rows();
+        const direction: std.math.Order = if (descending) .gt else .lt;
+        var runs: usize = 1;
+        for (1..rows.count()) |index| {
+            const before = rows.row(index - 1);
+            const after = rows.row(index);
+            const order: std.math.Order = switch (column) {
+                .name => name: {
+                    var name_bytes: [2][40]u8 = undefined;
+                    break :name std.mem.order(u8, try std.fmt.bufPrint(&name_bytes[0], "{f}", .{before.name}), try std.fmt.bufPrint(&name_bytes[1], "{f}", .{after.name}));
+                },
+                .imo => std.math.order(before.imo, after.imo),
+                .length => std.math.order(before.length_metres, after.length_metres),
+                .draft => std.math.order(before.draft_decimetres, after.draft_decimetres),
+                .kind => {
+                    runs += @intFromBool(before.kind != after.kind);
+                    continue;
+                },
+                .status => {
+                    runs += @intFromBool(before.status != after.status);
+                    continue;
+                },
+                .eta, .late => unreachable,
+            };
+            try testing.expect(order == .eq or order == direction);
+        }
+        try testing.expect(runs <= @max(@typeInfo(tour.port.Kind).@"enum".fields.len, @typeInfo(@TypeOf(rows.row(0).status)).@"enum".fields.len));
+    };
+}
+
 test "the filter chips and the search keep only the vessels they name" {
     const kit = tests.KitFor(tests.renderers[0]);
     const parts = Fixture(kit).parts;

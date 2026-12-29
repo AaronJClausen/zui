@@ -1121,6 +1121,7 @@
     .manifests_status_on_hold = "On hold",
     .manifests_status_on_hold_damaged = "On hold, damaged",
     .manifests_status_cleared = "Cleared",
+    .manifests_column_order = "Order",
     .manifests_column_id = "ID",
     .manifests_column_size = "Size",
     .manifests_column_weight = "Weight",

@@ -26,6 +26,8 @@ pub const imported_lines_capacity = 256;
 pub const import_file_capacity = 16 * 1024;
 const import_lines_per_step = 32;
 const imported_contents_capacity = 24;
+const most_moves_per_vessel = 1200;
+pub const sorted_rows_capacity = most_moves_per_vessel * containers_per_move;
 const byte_order_mark = "\xEF\xBB\xBF";
 const sidebar_least_width = 180;
 const properties_width = 290;
@@ -215,6 +217,11 @@ pub fn teuOf(kind: port.Kind, count: u32) u64 {
 }
 
 const owner_codes = [_]*const [4]u8{ "MSKU", "TGHU", "CMAU", "HLXU", "OOLU", "SEGU", "TCNU", "BMOU", "CSQU", "TRHU" };
+const owner_code_values = values: {
+    var values: [owner_codes.len]u64 = undefined;
+    for (&values, owner_codes) |*value, code| value.* = ownerValue(code);
+    break :values values;
+};
 const dry_goods = [_][]const u8{ "Machinery", "Textiles", "Steel coils", "Furniture", "Tyres", "Paper rolls", "Electronics", "Ceramic tiles", "Timber", "Auto parts" };
 const reefer_goods = [_][]const u8{ "Frozen fish", "Frozen prawns", "Frozen meat", "Vaccines", "Ice cream" };
 const hazmat_classes = [_]u8{ 2, 3, 4, 5, 6, 8, 9 };
@@ -246,6 +253,11 @@ pub const Container = struct {
 
     pub fn serialNumber(container: Container) u32 {
         return @intCast((container.bits() >> 8) % 1_000_000);
+    }
+
+    /// Orders containers as their texts do, without writing them.
+    pub fn textKey(container: Container) u64 {
+        return textKeyOf(owner_code_values[pick(container.bits(), owner_codes.len)], container.serialNumber());
     }
 
     pub fn checkDigit(container: Container) u8 {
@@ -347,6 +359,10 @@ pub const ImportedLine = struct {
         return line.contents_bytes[0..line.contents_len];
     }
 
+    pub fn textKey(line: *const ImportedLine) u64 {
+        return textKeyOf(ownerValue(&line.owner), line.serial_number);
+    }
+
     /// "MSKU 418820 5".
     pub fn format(line: ImportedLine, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try writer.print("{s} {d:0>6} {d}", .{ &line.owner, line.serial_number, line.check_digit });
@@ -406,6 +422,20 @@ pub const Place = struct { hold: u8, bay: u8 };
 
 fn pick(bits: u64, choices: usize) usize {
     return @intCast(bits % choices);
+}
+
+const serial_number_bits = 20;
+const text_key_bits = std.math.log2_int_ceil(u64, 26 * 26 * 26 * 26) + serial_number_bits;
+
+fn ownerValue(owner: *const [4]u8) u64 {
+    var value: u64 = 0;
+    for (owner) |letter| value = value * 26 + (letter - 'A');
+    return value;
+}
+
+/// Leaves out the check digit, which the rest of the text decides.
+fn textKeyOf(owner_value: u64, serial_number: u32) u64 {
+    return owner_value << serial_number_bits | serial_number;
 }
 
 /// The ISO 6346 check digit.
@@ -510,6 +540,190 @@ pub const Scope = struct {
 
 pub const Lines = struct { first: u32, count: u32 };
 
+/// A manifest's lines in the order of their containers' texts, sorted away
+/// from the frame in memory reserved at `init`.
+///
+/// ```zig
+/// sort.wanted = request; // while a frame is declared
+/// sort.landFinished();
+/// if (sort.isWaiting()) ui.requestFrame();
+/// sort.advance(&page.tasks, io, &page.imported_lines); // after it
+/// ```
+pub const TextSort = struct {
+    memory: []u32 = &.{},
+    landed: []u32 = &.{},
+    landed_for: ?Request = null,
+    /// A sort of anything else is dropped.
+    wanted: ?Request = null,
+    job: Job = undefined,
+    phase: std.atomic.Value(Phase) = .init(.idle),
+    abandoned: std.atomic.Value(bool) = .init(false),
+
+    const Phase = enum(u8) { idle, on_a_task, on_frames, finished, stopped };
+
+    pub const Request = struct {
+        run: u32,
+        serial: u32,
+        lines: Lines,
+        /// 0 for a vessel without imported lines.
+        import_revision: u32 = 0,
+
+        fn hasRowsOf(request: Request, other: Request) bool {
+            return request.run == other.run and request.serial == other.serial and std.meta.eql(request.lines, other.lines);
+        }
+    };
+
+    /// A radix sort from the key's last digit, so equal texts keep their
+    /// loading order.
+    const Job = struct {
+        const digit_bits = 10;
+        const digit_count = std.math.divCeil(comptime_int, text_key_bits, digit_bits) catch unreachable;
+        const rows_per_step = 128 * 1024;
+
+        request: Request,
+        imported_keys: [imported_lines_capacity]u64,
+        imported_count: usize,
+        from: []u32,
+        to: []u32,
+        digit_starts: [digit_count][1 << digit_bits]u32,
+        /// The first pass counts the digits, and each after it sorts by one.
+        pass: usize,
+        rows_done: u32,
+
+        fn begin(job: *Job, request: Request, imported: []const ImportedLine) void {
+            job.request = request;
+            for (imported, job.imported_keys[0..imported.len]) |*line, *key| key.* = line.textKey();
+            job.imported_count = imported.len;
+            job.digit_starts = @splat(@splat(0));
+            job.pass = 0;
+            job.rows_done = 0;
+        }
+
+        /// Whether the rows are sorted, in `from`.
+        fn step(job: *Job) bool {
+            const count = job.request.lines.count;
+            const end = @min(count, job.rows_done + rows_per_step);
+            if (job.pass == 0) job.countDigits(job.rows_done, end) else job.sortByDigit(job.pass - 1, job.rows_done, end);
+            job.rows_done = end;
+            if (end < count) return false;
+            if (job.pass == 0) job.turnCountsIntoStarts() else std.mem.swap([]u32, &job.from, &job.to);
+            job.rows_done = 0;
+            job.pass += 1;
+            return job.pass > digit_count;
+        }
+
+        fn keyOf(job: *const Job, line: u32) u64 {
+            if (line < job.imported_count) return job.imported_keys[line];
+            return (Container{ .serial = job.request.serial, .index = line }).textKey();
+        }
+
+        fn digitOf(key: u64, digit: usize) usize {
+            return @as(std.meta.Int(.unsigned, digit_bits), @truncate(key >> @intCast(digit * digit_bits)));
+        }
+
+        fn countDigits(job: *Job, start: u32, end: u32) void {
+            for (job.from[start..end], start..) |*line, offset| {
+                line.* = job.request.lines.first + @as(u32, @intCast(offset));
+                const key = job.keyOf(line.*);
+                for (&job.digit_starts, 0..) |*counts, digit| counts[digitOf(key, digit)] += 1;
+            }
+        }
+
+        fn turnCountsIntoStarts(job: *Job) void {
+            for (&job.digit_starts) |*counts| {
+                var next: u32 = 0;
+                for (counts) |*slot| {
+                    const count = slot.*;
+                    slot.* = next;
+                    next += count;
+                }
+            }
+        }
+
+        fn sortByDigit(job: *Job, digit: usize, start: u32, end: u32) void {
+            const starts = &job.digit_starts[digit];
+            for (job.from[start..end]) |line| {
+                const slot = &starts[digitOf(job.keyOf(line), digit)];
+                job.to[slot.*] = line;
+                slot.* += 1;
+            }
+        }
+    };
+
+    fn init(sort: *TextSort) void {
+        sort.memory = std.heap.page_allocator.alloc(u32, 3 * sorted_rows_capacity) catch return;
+        sort.landed = sort.memory[0..sorted_rows_capacity];
+        sort.job.from = sort.memory[sorted_rows_capacity..][0..sorted_rows_capacity];
+        sort.job.to = sort.memory[2 * sorted_rows_capacity ..];
+    }
+
+    /// Only once no task sorts.
+    fn deinit(sort: *TextSort) void {
+        std.heap.page_allocator.free(sort.memory);
+        sort.* = .{};
+    }
+
+    /// False where the memory for the sort could not be reserved.
+    fn canSort(sort: *const TextSort, count: u32) bool {
+        return count <= sort.landed.len;
+    }
+
+    /// The last order landed for `request`'s rows, though an import may have
+    /// changed their texts since.
+    fn latestOrderOf(sort: *const TextSort, request: Request) ?[]const u32 {
+        const landed_for = sort.landed_for orelse return null;
+        return if (landed_for.hasRowsOf(request)) sort.landed[0..request.lines.count] else null;
+    }
+
+    pub fn isWaiting(sort: *const TextSort) bool {
+        const wanted = sort.wanted orelse return false;
+        return !std.meta.eql(sort.landed_for, wanted);
+    }
+
+    fn landFinished(sort: *TextSort) void {
+        switch (sort.phase.load(.acquire)) {
+            .idle, .on_a_task, .on_frames => return,
+            .finished => if (sort.wantsItsJob()) {
+                std.mem.swap([]u32, &sort.landed, &sort.job.from);
+                sort.landed_for = sort.job.request;
+            },
+            .stopped => {},
+        }
+        sort.phase.store(.idle, .monotonic);
+    }
+
+    fn wantsItsJob(sort: *const TextSort) bool {
+        return std.meta.eql(sort.wanted, sort.job.request);
+    }
+
+    /// Starts the sort `wanted`, a step a frame where `io` has no task for it.
+    fn advance(sort: *TextSort, tasks: *std.Io.Group, io: std.Io, imported: *const ImportedLines) void {
+        switch (sort.phase.load(.monotonic)) {
+            .idle => if (sort.isWaiting()) {
+                const wanted = sort.wanted.?;
+                sort.job.begin(wanted, imported.of(wanted.serial));
+                sort.abandoned.store(false, .monotonic);
+                sort.phase.store(.on_a_task, .monotonic);
+                tasks.concurrent(io, sortOnTask, .{ sort, io }) catch sort.phase.store(.on_frames, .monotonic);
+            },
+            .on_a_task => if (!sort.wantsItsJob()) sort.abandoned.store(true, .monotonic),
+            .on_frames => if (!sort.wantsItsJob()) sort.phase.store(.stopped, .monotonic) else if (sort.job.step()) sort.phase.store(.finished, .monotonic),
+            .finished, .stopped => {},
+        }
+    }
+
+    fn sortOnTask(sort: *TextSort, io: std.Io) void {
+        // An Io whose tasks take turns with the frames runs a task until it
+        // waits, so each step ends in a wait.
+        const turn: std.Io.Duration = .fromNanoseconds(1);
+        while (!sort.job.step()) {
+            const canceled = if (io.sleep(turn, .awake)) false else |_| true;
+            if (canceled or sort.abandoned.load(.monotonic)) return sort.phase.store(.stopped, .release);
+        }
+        sort.phase.store(.finished, .release);
+    }
+};
+
 const HoldNode = struct {
     title: []const u8,
     key: u64,
@@ -534,6 +748,8 @@ const bay_title_capacity = Messages.capacity(.manifests_bay_title);
 const vessel_title_capacity = Messages.capacity(.manifests_vessel_inbound);
 const hazmat_class_capacity = Messages.capacity(.manifests_hazmat_class);
 
+pub const CellText = [zui_widgets_data.cell_text_capacity]u8;
+
 pub const Row = struct {
     container: Container,
     status: Status,
@@ -544,36 +760,51 @@ pub const Row = struct {
         return row.container.key();
     }
 
-    fn idText(row: *const Row, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
+    fn orderText(row: *const Row, buffer: *CellText) []const u8 {
+        return std.fmt.bufPrint(buffer, "{f}", .{Thousands{ .value = row.container.index + 1 }}) catch "";
+    }
+
+    pub fn idText(row: *const Row, buffer: *CellText) []const u8 {
         if (row.imported) |line| return std.fmt.bufPrint(buffer, "{f}", .{line.*}) catch "";
         return std.fmt.bufPrint(buffer, "{f}", .{row.container}) catch "";
     }
 
-    fn sizeText(row: *const Row, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
+    fn sizeText(row: *const Row, _: *CellText) []const u8 {
         if (row.imported) |line| return line.size.code();
         return row.container.size().code();
     }
 
-    fn weightText(row: *const Row, buffer: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
+    fn weightText(row: *const Row, buffer: *CellText) []const u8 {
         const decitonnes = if (row.imported) |line| line.gross_decitonnes else row.container.grossDecitonnes();
         return std.fmt.bufPrint(buffer, "{d}.{d} t", .{ decitonnes / 10, decitonnes % 10 }) catch "";
     }
 
-    fn contentsText(row: *const Row, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
+    fn contentsText(row: *const Row, _: *CellText) []const u8 {
         if (row.imported) |line| return line.contents();
         return row.container.contents();
     }
 
-    fn statusText(row: *const Row, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
+    fn statusText(row: *const Row, _: *CellText) []const u8 {
         return row.status.word(row.messages);
     }
 };
 
-const column_count = 5;
+pub const Column = enum { order, id, size, weight, contents, status };
 
-fn columnsIn(messages: *const Messages) [column_count]zui_widgets_data.Column(Row) {
+const column_count = @typeInfo(Column).@"enum".fields.len;
+
+fn sortBy(column: Column) zui_widgets_data.Sort {
+    return .{ .column = @intFromEnum(column) };
+}
+
+fn sortsBy(sort: zui_widgets_data.Sort, column: Column) bool {
+    return sort.column == @intFromEnum(column);
+}
+
+fn columnsIn(messages: *const Messages, id_sortable: bool) [column_count]zui_widgets_data.Column(Row) {
     return .{
-        .{ .title = messages_module.plainText(messages, .manifests_column_id), .text = Row.idText, .width = 140 },
+        .{ .title = messages_module.plainText(messages, .manifests_column_order), .text = Row.orderText, .width = 84, .numeric = true },
+        .{ .title = messages_module.plainText(messages, .manifests_column_id), .text = Row.idText, .width = 140, .sortable = id_sortable },
         .{ .title = messages_module.plainText(messages, .manifests_column_size), .text = Row.sizeText, .width = 56, .sortable = false },
         .{ .title = messages_module.plainText(messages, .manifests_column_weight), .text = Row.weightText, .width = 76, .numeric = true, .sortable = false },
         .{ .title = messages_module.plainText(messages, .manifests_column_contents), .text = Row.contentsText, .sortable = false },
@@ -584,6 +815,8 @@ fn columnsIn(messages: *const Messages) [column_count]zui_widgets_data.Column(Ro
 pub const ContainerRows = struct {
     vessel: *const port.Vessel,
     lines: Lines,
+    /// Null for the loading order.
+    order: ?[]const u32 = null,
     descending: bool,
     ledger: *const CustomsLedger,
     messages: *const Messages,
@@ -595,7 +828,8 @@ pub const ContainerRows = struct {
 
     pub fn row(rows: ContainerRows, index: usize) Row {
         const offset: u32 = @intCast(if (rows.descending) rows.lines.count - 1 - index else index);
-        const container: Container = .{ .serial = rows.vessel.serial, .index = rows.lines.first + offset, .kind = rows.vessel.kind };
+        const line = if (rows.order) |order| order[offset] else rows.lines.first + offset;
+        const container: Container = .{ .serial = rows.vessel.serial, .index = line, .kind = rows.vessel.kind };
         const imported = if (container.index < rows.imported.len) &rows.imported[container.index] else null;
         return .{ .container = container, .status = statusOf(container, rows.vessel, rows.ledger), .imported = imported, .messages = rows.messages };
     }
@@ -680,7 +914,11 @@ pub fn Using(comptime kit: type) type {
             selected: zui_widgets_data.KeySet = undefined,
             sealed_storage: [selection_capacity]u64 = undefined,
             sealed: zui_widgets_data.KeySet = undefined,
-            sort: zui_widgets_data.Sort = .{ .column = 0 },
+            sort: zui_widgets_data.Sort = sortBy(.order),
+            /// `sort`, or the rows' earlier order until `text_sort` has the new one.
+            shown_sort: zui_widgets_data.Sort = sortBy(.order),
+            text_sort: TextSort = .{},
+            tasks: std.Io.Group = .init,
             column_widths: [column_count]f32 = @splat(0),
             vessel_nodes: [vessels_shown]HoldNode = undefined,
             hold_nodes: [vessels_shown][holds_per_vessel]HoldNode = undefined,
@@ -707,6 +945,7 @@ pub fn Using(comptime kit: type) type {
             import_source: ImportSource = .generated,
             import_file_bytes: [import_file_capacity]u8 = undefined,
             imported_lines: ImportedLines = .{},
+            import_revision: u32 = 0,
             imported: [imported_capacity]u32 = undefined,
             imported_count: usize = 0,
             palette_open: bool = false,
@@ -724,6 +963,12 @@ pub fn Using(comptime kit: type) type {
                 page.sealed = .init(&page.sealed_storage);
                 page.query = .init(&page.query_bytes, "");
                 page.toasts = .init(&page.toast_storage);
+                page.text_sort.init();
+            }
+
+            pub fn deinit(page: *Manifests, io: std.Io) void {
+                page.tasks.cancel(io);
+                page.text_sort.deinit();
             }
 
             pub fn declare(page: *Manifests, ui: *Ui, shell: *const Shell) void {
@@ -760,6 +1005,7 @@ pub fn Using(comptime kit: type) type {
             }
 
             pub fn afterFrame(page: *Manifests, ui: *const Ui, shell: *const Shell) void {
+                page.text_sort.advance(&page.tasks, shell.io, &page.imported_lines);
                 const task = &shell.sources.manifest_import;
                 switch (page.import_phase) {
                     .requested => if (task.begin(shell.waker)) |run| {
@@ -823,8 +1069,13 @@ pub fn Using(comptime kit: type) type {
                 page.expanded.clear();
                 page.sent_set_point = null;
                 page.imported_count = 0;
+                page.forgetImportedLines();
+            }
+
+            fn forgetImportedLines(page: *Manifests) void {
                 page.imported_lines.serial = 0;
                 page.imported_lines.count = 0;
+                page.import_revision += 1;
             }
 
             fn listed(page: *const Manifests, snapshot: *const port_feed.Snapshot, serial: u32) bool {
@@ -898,22 +1149,42 @@ pub fn Using(comptime kit: type) type {
                 if (shown.selection_changed) page.selected.clear();
             }
 
+            fn followSort(page: *Manifests, request: TextSort.Request) void {
+                const by_id = sortsBy(page.sort, .id) and page.text_sort.canSort(request.lines.count);
+                page.text_sort.wanted = if (by_id) request else null;
+                page.text_sort.landFinished();
+                if (!page.text_sort.isWaiting()) {
+                    page.shown_sort = page.sort;
+                } else if (sortsBy(page.shown_sort, .id) and page.text_sort.latestOrderOf(request) == null) {
+                    page.shown_sort = sortBy(.order);
+                }
+            }
+
+            pub fn containerRows(page: *Manifests, messages: *const Messages, scope: Scope, vessel: *const port.Vessel) ContainerRows {
+                const lines = scope.lines(containerCount(vessel));
+                const imported = page.imported_lines.of(vessel.serial);
+                const request: TextSort.Request = .{ .run = page.run, .serial = vessel.serial, .lines = lines, .import_revision = if (imported.len == 0) 0 else page.import_revision };
+                page.followSort(request);
+                const order = if (sortsBy(page.shown_sort, .id)) page.text_sort.latestOrderOf(request) else null;
+                return .{ .vessel = vessel, .lines = lines, .order = order, .descending = page.shown_sort.descending, .ledger = &page.ledger, .messages = messages, .imported = imported };
+            }
+
             fn containers(page: *Manifests, ui: *Ui, shell: *const Shell, data: anytype, chosen: ?Scope, vessel: ?*const port.Vessel, papers_placement: PapersPlacement) void {
-                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .child_gap = 8 } });
+                const gap_after_divider = if (page.sidebar_shown) shell.tokens.space(.m) else 0;
+                ui.open(.{ .layout = .{ .direction = .top_to_bottom, .sizing = .grow_both, .padding = .{ .left = gap_after_divider }, .child_gap = 8 } });
                 defer ui.close();
                 const scope = chosen orelse {
                     shell.label(ui, .body, shell.message(.manifests_containers_empty, .{}));
                     return;
                 };
                 const shown_vessel = vessel orelse return;
-                const lines = scope.lines(containerCount(shown_vessel));
+                const rows = page.containerRows(shell.messages, scope, shown_vessel);
                 ui.open(.{ .layout = .{ .sizing = .{ .width = .grow, .height = .fitBetween(caption_row_height, std.math.inf(f32)) }, .child_alignment = .{ .y = .center } } });
                 var vessel_bytes: [messages_module.vessel_name_bytes]u8 = undefined;
-                shell.label(ui, .caption, shell.message(.manifests_containers_caption, .{ .vessel = messages_module.textOf(shown_vessel.name, &vessel_bytes), .rows = lines.count }));
+                shell.label(ui, .caption, shell.message(.manifests_containers_caption, .{ .vessel = messages_module.textOf(shown_vessel.name, &vessel_bytes), .rows = rows.lines.count }));
                 ui.close();
-                const rows: ContainerRows = .{ .vessel = shown_vessel, .lines = lines, .descending = page.sort.descending, .ledger = &page.ledger, .messages = shell.messages, .imported = page.imported_lines.of(shown_vessel.serial) };
-                const columns = columnsIn(shell.messages);
-                _ = data.table(ui, table_id, Row, rows, .{
+                const columns = columnsIn(shell.messages, page.text_sort.canSort(rows.lines.count));
+                const shown = data.table(ui, table_id, Row, rows, .{
                     .columns = &columns,
                     .sort = &page.sort,
                     .selection = &page.selected,
@@ -922,6 +1193,7 @@ pub fn Using(comptime kit: type) type {
                     .label = shell.message(.manifests_containers, .{}),
                     .height = .grow,
                 });
+                if (shown.sorted or page.text_sort.isWaiting()) ui.requestFrame();
                 if (papers_placement == .beneath) page.properties(ui, shell, data, vessel, .beneath);
             }
 
@@ -1054,8 +1326,7 @@ pub fn Using(comptime kit: type) type {
                     page.import_source = .{ .unreadable = err };
                     return;
                 };
-                page.imported_lines.serial = 0;
-                page.imported_lines.count = 0;
+                page.forgetImportedLines();
                 const offset: usize = if (std.mem.startsWith(u8, read, byte_order_mark)) byte_order_mark.len else 0;
                 page.import_source = .{ .file = .{ .file_len = read.len, .offset = offset } };
             }
@@ -1131,6 +1402,7 @@ pub fn Using(comptime kit: type) type {
                     },
                 };
                 page.imported_lines.serial = vessel.serial;
+                page.import_revision += 1;
                 const count = page.imported_lines.count;
                 const message = if (parse.refused == 0 and parse.left_out == 0)
                     shell.message(.manifests_read, .{ .name = name, .count = count, .vessel = vessel_name })

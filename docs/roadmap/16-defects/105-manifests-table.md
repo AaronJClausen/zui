@@ -45,10 +45,10 @@ its own, which is the default sort.
 
 **Done when.**
 
-- [ ] a test finds neighbouring rows ordered by the text shown, both
+- [x] a test finds neighbouring rows ordered by the text shown, both
   ways, for a hold, a bay and an imported manifest
-- [ ] the chosen rows stay chosen through a change of sort
-- [ ] no frame is late while a million rows sort
+- [x] the chosen rows stay chosen through a change of sort
+- [x] no frame is late while a million rows sort
 - [ ] the contrast audit passes, and the owner has looked at the table
   in both schemes
 
@@ -56,4 +56,41 @@ its own, which is the default sort.
 
 **Spec.** §19.2.1.
 
-**Status.** Not started.
+**Status.** Built; the owner's look at the table in both schemes
+remains.
+
+- **Order.** The table opens on a new first column, *Order*, a
+  container's place in the ship's loading order, which is the default
+  sort. It leads because at 900 units wide the columns scroll sideways,
+  and a last column would open out of sight with its arrow.
+- **Sort.** `TextSort` in `manifests.zig` radix-sorts four-byte line
+  numbers by a 39-bit key, the owner's code then the number; the check
+  digit follows from both. It keeps three buffers of 1.2 million rows,
+  14.4 MB, reserved at `init`: the order shown, and two to sort in. If
+  they cannot be reserved, *ID* does not sort. The sort runs as a task,
+  or a step a frame where the `Io` has none to give. The arrow answers
+  the click at once and the rows follow when the sort lands; a hold or
+  vessel newly chosen shows its loading order until then. Equal texts
+  keep their loading order. The page holds the task's state itself
+  rather than in `Sources`.
+- **Selection and keyboard.** The chosen containers stay chosen by key.
+  The keyboard keeps its place in the table, not its container: the
+  table knows rows by index, and finding a container's new one would
+  search the whole order.
+- **Header.** It has no fill in the default parts, and its text and
+  arrow are solved against the page. No design in `themes/` gives it
+  one.
+- **Spacing.** The pane pads its start by the `m` step while the holds
+  are shown. It is not an option of `splitPane`: the harbour map's
+  second pane is a card with its own border and padding.
+- **Vessels.** Name, IMO, length and draft sort by what they show.
+  *Type* sorts by the kinds' declared order, Container, Bulk, Reefer,
+  Ro-ro, not by the word shown; it is not fixed here.
+- **Tests.** `manifests_tests.zig` covers the key against the text, the
+  order both ways in a hold, a bay and an imported manifest, the
+  selection, a dropped sort, the sort with and without a task, the
+  memory's capacity over a week of the port, and the gap at the divider
+  at every reference scale in both directions. `vessels_tests.zig`
+  covers the register's sort, and `zui_widgets_data`'s tests the header.
+- **Measured** on 1,100,000 rows: the sort takes 275 ms in Debug and 30
+  ms in ReleaseFast, while the longest frame took 1.9 ms and 0.24 ms.

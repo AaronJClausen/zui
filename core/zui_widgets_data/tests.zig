@@ -268,6 +268,19 @@ test "a table's rows and the space for the rest lie on whole device pixels at a 
     }
 }
 
+test "a table's header draws the line beneath it and no fill" {
+    var fixture: Fixture = .{};
+    try fixture.init();
+    defer fixture.deinit();
+    var harbor: Harbor = undefined;
+    harbor.init(20);
+    _ = try fixture.driver.frame(&harbor, Harbor.declare, &.{});
+    const frame = try fixture.driver.frame(&harbor, Harbor.declare, &.{});
+    try testing.expectEqual(null, rectangleColorAt(frame, frame.rectOf(table_id.child("header")).?));
+    const line = widgets.skin.zuiStyle(.table_header, .idle, &.{}).border.?;
+    try testing.expect(line.widths.bottom > 0 and line.widths.top == 0);
+}
+
 test "a click on a sortable column's title sorts by it, and a second reverses the order" {
     var fixture: Fixture = .{};
     try fixture.init();
