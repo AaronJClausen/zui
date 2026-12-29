@@ -214,6 +214,7 @@ last package has landed.
 | `11-polish:114-contrast-balance` | `SPEC.md`, `core/zui_design/`, `core/src/`, `plugins/zui/` | | open decision 18: its first slices research and prototype the options; then the owner's choice |
 | `11-polish:115-user-settings-button` | `SPEC.md`, `core/zui_appearance/`, `core/zui_app/`, `examples/template/`, `apps/tour/`, `plugins/zui/` | `11-polish:114-contrast-balance` and `11-polish:107-settings-groups`, for its building slice | open decision 19: its first slices research and prototype the options; then the owner's choice |
 | `11-polish:116-controls-under-scrollbar` | `SPEC.md`, `core/zui_widgets/`, `core/src/`, `core/zui_design/`, `plugins/zui/` | | open decision 20: its first slices research and prototype the options; then the owner's choice |
+| `11-polish:117-telling-truncation` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/bench/`, `apps/tour/` | | |
 | `11-polish:100-brand-over-design` | `SPEC.md`, `core/zui_design/`, `core/zui_widgets/`, `core/src/`, `apps/review/`, `examples/template/`, `plugins/zui/` | | |
 | `11-polish:88-daylight-by-place` | `core/zui_widgets_data/`, `core/zui_locale/`, `hosts/` | `11-polish:87-clock-face` | in progress: built on Linux and the web; Windows' time zones and the user's own place remain |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | |
