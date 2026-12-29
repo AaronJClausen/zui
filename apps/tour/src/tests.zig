@@ -1160,7 +1160,7 @@ test "every preference the system reports offers the system's first, saying what
     const appearance = try driven.driver.frame(app, @TypeOf(app.*).declare, &.{});
     try testing.expect(textOf(appearance, "System (#3584e4)"));
     try testing.expectEqualStrings("System (Dark)", semanticLabel(appearance, settingControl(.theme).indexedChild("segment", 0)).?);
-    inline for (.{ "System (100%)", "System (0%)", "System (All)", "System (125%)", "System (Standard)" }) |expected| {
+    inline for (.{ "System (100%)", "System (0%)", "System (Off)", "System (125%)", "System (Standard)" }) |expected| {
         if (!textOf(appearance, expected)) {
             std.debug.print("no \"{s}\" in Appearance\n", .{expected});
             return error.NoSystemOption;

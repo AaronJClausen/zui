@@ -62,8 +62,6 @@ const excused = [_]Excused{
     inside(.inspections, .of("inspections.grid"), by_the_view),
     inside(.inspections, .of("inspections.side"), loads_from_its_first_frame),
     inside(.manifests, .of("manifests.toolbar"), by_its_room),
-    inside(.manifests, .of("manifests.containers"), by_the_view),
-    inside(.vessels, .of("vessels.table"), by_the_view),
     inside(.incidents, .of("incidents.timeline"), by_its_room),
     inside(.cargo_flow, .of("cargo_flow.canvas"), by_its_size),
     inside(.voyage_plan, .of("captain.progress"), by_its_room),
