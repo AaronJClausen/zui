@@ -177,7 +177,7 @@ rectangle x=376 y=352 w=48 h=4 color=#dce0e5 radius=2
 text x=432 y=342 w=32 h=24 size=16 color=#181b1e "0.50"
 rectangle id=text_field x=472 y=340 w=112 h=28 color=#eef1f7 shape=continuous radius=8
 clip_begin x=480 y=288 w=96 h=96
-text x=482 y=342 w=24 h=24 size=16 color=#181b1e "zui"
+text x=480 y=342 w=24 h=24 size=16 color=#181b1e "zui"
 clip_end
 text x=592 y=342 w=24 h=24 size=16 color=#181b1e "zui"
 clip_end id=controls
