@@ -53,7 +53,9 @@ sunken surface alone, as text fields have no outline at rest.
 
 **Spec.** §18.7, §19.2.
 
-**Status.** Built; waits only for the owner's look.
+**Status.** Built. The owner accepted `TimePicker`'s permutations in the
+review on 2026-12-28; the typed list, which they do not show open, and
+the delay report remain.
 
 - `SlidingColumnOptions.bed`, a `ColumnBed` (surface, corners and the
   room between them; `ColumnBed.within(style)` takes them from a part's

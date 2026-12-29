@@ -35,6 +35,7 @@ and each is given its Grounding, Plan and Done when as it is taken.
 | `11-polish:115-user-settings-button` Every application gives its users the controls they need | not started; open decision 19, its research first |
 | `11-polish:116-controls-under-scrollbar` A control beneath a scrollbar can still be used | not started; open decision 20, its research first |
 | `11-polish:117-telling-truncation` Cut text keeps what tells it from its neighbours | not started; its research first |
+| `11-polish:118-icons-grow-with-text` Icons and marks grow with the text beside them | not started; its research first |
 
 ### The design system
 

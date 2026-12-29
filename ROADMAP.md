@@ -170,12 +170,11 @@ last package has landed.
 | `26-profile:05-analyzer` | `profile/` | `26-profile:03-io-and-waits`, `26-profile:04-counters-and-sampling` | waiting on `26-profile:08-startup-and-close`: built, but for the slow close |
 | `11-polish:101-corner-system` | `SPEC.md`, `core/src/`, `core/zui_design/`, `draw/`, `themes/` | | open decision 12: its first slice, discovery planned outside this repository, lays out the options; then the owner's choice |
 | `16-defects:116-ci-job-headroom` | `.github/workflows/`, `.github/actions/`, `core/build.zig` | | waiting on CI: three full-matrix runs and the push's own, each whole job under 480 s but for those "not acquired by Runner"; and in a second run, the Weston packages restored from the cache |
-| `16-defects:118-label-overflow` | `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `core/src/layout.zig` | `11-polish:112-padded-text` | waiting on the owner: built; the owner's look at labels at larger text, and at a code view's level tags |
 | `11-polish:104-tour-window-material` | `apps/tour/`, `core/zui_widgets/`, `core/zui_design/`, `hosts/native/` | | waiting on the owner: built; the owner's look at the tour on Mica, in `hosts/native/` |
 | `16-defects:105-manifests-table` | `apps/tour/`, `core/zui_widgets/` | | waiting on the owner: built; the owner's look at the tour's Manifests in both schemes |
 | `16-defects:106-photo-tile-corners` | `apps/tour/` | | waiting on the owner: built; the owner's look at the tour's Inspections |
 | `11-polish:105-photos-fill-row` | `apps/tour/` | `16-defects:106-photo-tile-corners` | waiting on the owner: built; the owner's look at the tour's Inspections at several widths |
-| `16-defects:107-time-columns-look` | `core/zui_widgets/`, `core/zui_widgets_data/` | | waiting on the owner: built; the owner's look at `TimePicker` in the review, its columns and its typed list, and at the tour's delay report |
+| `16-defects:107-time-columns-look` | `core/zui_widgets/`, `core/zui_widgets_data/` | | waiting on the owner: built; its columns accepted in the review; the owner's look at its typed list, open, and at the tour's delay report |
 | `11-polish:106-banner-placement` | `core/zui_widgets/`, `apps/tour/` | | |
 | `16-defects:109-drag-cursor` | `SPEC.md`, `core/src/`, `core/zui_widgets_views/`, `hosts/native/`, `apps/tour/` | | waiting on the owner: built; the owner drags the map, a card and a node past their edges and the window's; and the hands' own test on Windows, `conformance` in `hosts/native/` |
 | `16-defects:110-steady-field-text` | `core/zui_widgets/` | | waiting on the owner: built; the owner types in the tour's fields |
@@ -215,6 +214,7 @@ last package has landed.
 | `11-polish:115-user-settings-button` | `SPEC.md`, `core/zui_appearance/`, `core/zui_app/`, `examples/template/`, `apps/tour/`, `plugins/zui/` | `11-polish:114-contrast-balance` and `11-polish:107-settings-groups`, for its building slice | open decision 19: its first slices research and prototype the options; then the owner's choice |
 | `11-polish:116-controls-under-scrollbar` | `SPEC.md`, `core/zui_widgets/`, `core/src/`, `core/zui_design/`, `plugins/zui/` | | open decision 20: its first slices research and prototype the options; then the owner's choice |
 | `11-polish:117-telling-truncation` | `SPEC.md`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/bench/`, `apps/tour/` | | |
+| `11-polish:118-icons-grow-with-text` | `SPEC.md`, `core/zui_design/`, `core/src/`, `core/zui_widgets/`, `core/zui_widgets_data/`, `core/zui_widgets_views/`, `themes/`, `examples/template/`, `apps/tour/`, `plugins/zui/` | | |
 | `11-polish:100-brand-over-design` | `SPEC.md`, `core/zui_design/`, `core/zui_widgets/`, `core/src/`, `apps/review/`, `examples/template/`, `plugins/zui/` | | |
 | `11-polish:88-daylight-by-place` | `core/zui_widgets_data/`, `core/zui_locale/`, `hosts/` | `11-polish:87-clock-face` | in progress: built on Linux and the web; Windows' time zones and the user's own place remain |
 | `11-polish:12-developer-experience-audit` | `examples/`, `README.md`, `docs/` | `11-polish:09-template-project`, `11-polish:10-samples`, `18-gpu:08-retire-sokol` | |

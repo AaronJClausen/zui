@@ -33,7 +33,7 @@ own.
 
 - [x] `with_overflowing_labels` is gone, the tour's sweep leaves no kind
   out, and both pass
-- [ ] no control grows at regular text without the owner's look
+- [x] no control grows at regular text without the owner's look
 
 **Waits for** `11-polish:112-padded-text`, which makes a padded label
 one element.
@@ -71,7 +71,8 @@ not fit at larger text. B is for a child alone in its parent: tried for
 each child of a row, it moved the captions of the schedule's front
 warning and not the readouts beside them, off one baseline by 2 pixels.
 
-**Status.** Built; the owner's look remains.
+**Status.** Done: built, and accepted by the owner with every component
+in the review on 2026-12-28.
 
 - One rule, `centersOverflowingLabel` in `core/src/layout.zig`, says
   which labels these are for the layout and for the safety sweep, which
