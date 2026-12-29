@@ -83,9 +83,9 @@ remains.
 - **Spacing.** The pane pads its start by the `m` step while the holds
   are shown. It is not an option of `splitPane`: the harbour map's
   second pane is a card with its own border and padding.
-- **Vessels.** Name, IMO, length and draft sort by what they show.
-  *Type* sorts by the kinds' declared order, Container, Bulk, Reefer,
-  Ro-ro, not by the word shown; it is not fixed here.
+- **Vessels.** Name, IMO, length and draft sorted by what they show.
+  *Type* sorted by the kinds' declared order, and now sorts by the word
+  shown.
 - **Tests.** `manifests_tests.zig` covers the key against the text, the
   order both ways in a hold, a bay and an imported manifest, the
   selection, a dropped sort, the sort with and without a task, the

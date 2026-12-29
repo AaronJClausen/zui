@@ -91,7 +91,7 @@ test "the register lists the port's vessels and the region's, made row by row wi
     }
 }
 
-test "a column of numbers or names sorts the register by the text it shows, and Type and Status keep equal texts together, both ways" {
+test "a column of numbers, names or types sorts the register by the text it shows, and Status keeps equal texts together, both ways" {
     const kit = tests.KitFor(tests.renderers[0]);
     const parts = Fixture(kit).parts;
     var fixture: Fixture(kit) = .{};
@@ -114,9 +114,9 @@ test "a column of numbers or names sorts the register by the text it shows, and 
                 .imo => std.math.order(before.imo, after.imo),
                 .length => std.math.order(before.length_metres, after.length_metres),
                 .draft => std.math.order(before.draft_decimetres, after.draft_decimetres),
-                .kind => {
-                    runs += @intFromBool(before.kind != after.kind);
-                    continue;
+                .kind => kind: {
+                    var kind_bytes: [2][128]u8 = undefined;
+                    break :kind std.mem.order(u8, before.kindText(&kind_bytes[0]), after.kindText(&kind_bytes[1]));
                 },
                 .status => {
                     runs += @intFromBool(before.status != after.status);
@@ -126,7 +126,7 @@ test "a column of numbers or names sorts the register by the text it shows, and 
             };
             try testing.expect(order == .eq or order == direction);
         }
-        try testing.expect(runs <= @max(@typeInfo(tour.port.Kind).@"enum".fields.len, @typeInfo(@TypeOf(rows.row(0).status)).@"enum".fields.len));
+        try testing.expect(runs <= @typeInfo(@TypeOf(rows.row(0).status)).@"enum".fields.len);
     };
 }
 

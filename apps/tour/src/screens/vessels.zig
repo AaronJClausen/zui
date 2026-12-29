@@ -278,7 +278,7 @@ pub const Entry = struct {
         return std.fmt.bufPrint(buffer, "{d}", .{entry.imo}) catch "";
     }
 
-    fn kindText(entry: *const Entry, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
+    pub fn kindText(entry: *const Entry, _: *[zui_widgets_data.cell_text_capacity]u8) []const u8 {
         return kindWord(entry.kind, entry.messages orelse return "");
     }
 
@@ -410,11 +410,24 @@ const name_ranks = ranks: {
     break :ranks .{ .first = first, .second = second };
 };
 
-fn orderKey(entry: Entry, column: Column) u64 {
+const KindRanks = std.EnumArray(port.Kind, u8);
+
+/// Each kind's place in the order of the words shown for them.
+fn kindRanks(messages: *const Messages) KindRanks {
+    var ranks: KindRanks = .initFill(0);
+    for (std.enums.values(port.Kind)) |kind| {
+        for (std.enums.values(port.Kind)) |other| {
+            if (std.mem.lessThan(u8, kindWord(other, messages), kindWord(kind, messages))) ranks.getPtr(kind).* += 1;
+        }
+    }
+    return ranks;
+}
+
+fn orderKey(entry: Entry, column: Column, kind_ranks: *const KindRanks) u64 {
     return switch (column) {
         .name => @as(u64, name_ranks.first[entry.name.first]) << 40 | @as(u64, name_ranks.second[entry.name.second]) << 32 | entry.imo,
         .imo => entry.imo,
-        .kind => @intFromEnum(entry.kind),
+        .kind => kind_ranks.get(entry.kind),
         .length => entry.length_metres,
         .draft => entry.draft_decimetres,
         .status => @intFromEnum(entry.status),
@@ -427,12 +440,13 @@ const SortContext = struct {
     snapshot: *const port_feed.Snapshot,
     column: Column,
     descending: bool,
+    kind_ranks: KindRanks,
 
     fn lessThan(context: SortContext, left: u16, right: u16) bool {
         const left_entry = entryOf(left, context.snapshot, .{});
         const right_entry = entryOf(right, context.snapshot, .{});
-        const left_key = orderKey(left_entry, context.column);
-        const right_key = orderKey(right_entry, context.column);
+        const left_key = orderKey(left_entry, context.column, &context.kind_ranks);
+        const right_key = orderKey(right_entry, context.column, &context.kind_ranks);
         if (left_key != right_key) return (left_key < right_key) != context.descending;
         if (left_entry.key == right_entry.key) return false;
         return (left_entry.key < right_entry.key) != context.descending;
@@ -683,7 +697,7 @@ pub fn Using(comptime kit: type) type {
                 return matchesQuery(entry, query);
             }
 
-            fn arrange(page: *Vessels, snapshot: *const port_feed.Snapshot) void {
+            fn arrange(page: *Vessels, snapshot: *const port_feed.Snapshot, messages: *const Messages) void {
                 const inputs = page.inputsOf(snapshot);
                 if (page.ordered_for) |made_for| if (sameInputs(&made_for, &inputs)) return;
                 page.ordered_for = inputs;
@@ -706,7 +720,7 @@ pub fn Using(comptime kit: type) type {
                 }
                 page.order_len = count;
                 if (page.sort.column) |column| {
-                    std.sort.pdq(u16, page.order[0..count], SortContext{ .snapshot = snapshot, .column = @enumFromInt(column), .descending = page.sort.descending }, SortContext.lessThan);
+                    std.sort.pdq(u16, page.order[0..count], SortContext{ .snapshot = snapshot, .column = @enumFromInt(column), .descending = page.sort.descending, .kind_ranks = kindRanks(messages) }, SortContext.lessThan);
                 }
             }
 
@@ -722,7 +736,7 @@ pub fn Using(comptime kit: type) type {
                         _ = widgets.chip(ui, filterId(filter), filter.title(shell.messages), .{ .selected = page.filters.getPtr(filter) });
                     }
                     shell.spacer(ui);
-                    page.arrange(snapshot);
+                    page.arrange(snapshot, shell.messages);
                     shell.label(ui, .caption, shell.message(.vessels_register_count, .{ .shown = @as(u32, @intCast(page.order_len)), .total = @as(u32, register_size) + snapshot.vessel_count }));
                     if (widgets.button(ui, open_id, shell.message(.vessels_open, .{}), .{ .variant = .secondary, .size = .small, .disabled = page.selection.len != 1 })) {
                         page.openKey(page.selection.keys()[0]);
